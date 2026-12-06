@@ -16,8 +16,7 @@ A terminal UI for GitHub Actions across all the repos and orgs your account can 
 - Failure annotations (`v`): the `file:line` errors of a run's failed jobs, each
   one opening its job's log at that line.
 - A duration chart (`w`) of a workflow's successful runs, with the median and
-  whether it is getting slower.
-- The tag or release a run made, shown with the run.
+  whether it is getting slower.- The tag or release a run made, shown with the run.
 - Dispatch a workflow with a form built from its inputs, cancel and re-run runs
   or jobs, approve held runs, and download artifacts.
 - Self-hosted runners (`s`) of your orgs and watched repos, personal repos
@@ -29,6 +28,9 @@ A terminal UI for GitHub Actions across all the repos and orgs your account can 
 - A desktop notification and terminal bell when a run finishes.
 - Colors that match your terminal's scheme, light or dark.
 - Pane and column widths you drag stay set between sessions.
+- A phone layout: below 72 columns every screen takes the whole window, so the
+  list, the run and its jobs, and the log are each full width. See
+  [Phones](#phones).
 - Light on the API: conditional requests (a `304` doesn't count against the rate
   limit), fast polling only while runs are active, and a pause when GitHub
   rate-limits.
@@ -70,6 +72,7 @@ skip_archived       = true
 notify              = true    # desktop notification when a run finishes
 bell                = true    # terminal bell when a run finishes
 theme               = "auto"  # match the terminal's colors, or "dark" / "light"
+layout              = "auto"  # one screen at a time on a narrow terminal
 sidebar             = true    # show the repos sidebar
 sort                = "alpha" # sidebar order after pinned repos, or "used"
 pinned              = []      # e.g. ["my-org/api"]
@@ -94,6 +97,7 @@ next to the config.
 |-----|--------|
 | `j` / `k` | move |
 | `Tab`, `←` / `→` | move between the Repos, Runs and Jobs panes |
+| `⌫` / `h` / `Esc` | back out one pane |
 | `Enter` | open a run's jobs, or a job's logs |
 | `1`–`5`, `/` | filter by status, search |
 | `d` | dispatch a workflow |
@@ -104,7 +108,39 @@ next to the config.
 | `q` | quit |
 
 The mouse works too: click to select, scroll, and drag pane borders and column
-edges to resize.
+edges to resize. On a phone, tap once to select and again to open.
+
+## Phones
+
+Below 72 columns actui stops splitting the window and shows one screen at a
+time, full width: the runs list, then the run and its jobs under `⏎`, then the
+log, with `⌫` walking back. The repos sidebar becomes a screen of its own (`p`),
+the filter tabs collapse to `1◎ 2⠹ 3○ 4✗ 5✓`, the header is one line, and the key
+reference pages under `⏎`. Everything on that list is a letter, a digit, `⌫` or
+`⏎`, so an on-screen keyboard reaches all of it. Set `layout = "wide"` to keep
+the panes side by side anyway, or `"compact"` to get the phone layout in a wide
+window.
+
+In [Termux](https://termux.dev) you can add keys to the row above the keyboard —
+swipe the drawer down, then `Advanced … Extra keys`. The names below are Termux's;
+nothing in actui needs them, but `Esc`, `Tab` and the arrows are the ones a phone
+keyboard lacks:
+
+```text
+[ { "key": "ESC", "display": "Esc" }, { "key": "TAB", "display": "Tab" },
+  { "key": "RIGHT", "display": "→" }, { "key": "LEFT", "display": "←" },
+  { "key": "/", "display": "/" } ]
+```
+
+The arrows are only for scrolling a log sideways (`h` / `l` do it too) and moving
+about the dispatch form (`↑` / `↓` do that), so actui is whole without them.
+
+To build on a phone, `pkg install rust clang` first — `ring`, which does the TLS,
+compiles its C against the NDK headers clang brings. To leave the desktop
+notification library out of the binary, build
+`cargo install actui --no-default-features`: the terminal bell still sounds when
+a run finishes (`bell`), and `notify = false` turns the toast off without the
+build flag.
 
 ## License
 

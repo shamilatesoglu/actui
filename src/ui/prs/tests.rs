@@ -896,3 +896,25 @@ fn a_line_too_long_to_draw_still_has_its_end_reachable() {
     let rows = super::wrapped_rows(&lines, 10);
     assert!(rows >= rows_in_one_buffer(&lines, 10), "{rows}");
 }
+
+#[test]
+fn a_phone_reads_the_file_list_and_the_diff_one_at_a_time() {
+    use crossterm::event::KeyCode;
+    let patch = "@@ -1 +1 @@
+-a
++b";
+    let mut app = files_app(vec![pr_file("src/a.rs", Some(patch)), pr_file("README.md", Some(patch))]);
+    let out = screen(&mut app, 40, 14);
+    // The list has the whole width, so nothing is drawn beside it.
+    assert!(out.contains("src/a.rs") && out.contains("README.md"), "{out}");
+    // Both rows are the width of the screen: no divider down the middle.
+    assert!(out.lines().all(|l| l.matches('│').count() <= 2), "one pane, full width: {out}");
+
+    press(&mut app, KeyCode::Enter);
+    let out = screen(&mut app, 40, 14);
+    assert!(out.contains("+b"), "the diff takes the screen: {out}");
+    assert!(!out.contains("M README.md"), "and the list is off it, not squeezed next to it");
+
+    press(&mut app, KeyCode::Char('h'));
+    assert!(screen(&mut app, 40, 14).contains("M README.md"), "h walks back to the list");
+}

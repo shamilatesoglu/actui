@@ -14,7 +14,7 @@ use ratatui::Frame;
 
 pub(super) fn draw_artifacts(f: &mut Frame, app: &App) {
     let Some(av) = &app.artifacts else { return };
-    let area = centered(60, 60, f.area());
+    let area = overlay_area(f, app.compact, 60, 60);
     let inner = popup(f, area, &format!("Artifacts · {}", av.repo), accent());
 
     if !av.loaded {
@@ -60,7 +60,7 @@ pub(super) fn draw_artifacts(f: &mut Frame, app: &App) {
 
 pub(super) fn draw_approval(f: &mut Frame, app: &App) {
     let Some(av) = &app.approval else { return };
-    let area = centered(64, 60, f.area());
+    let area = overlay_area(f, app.compact, 64, 60);
     let inner = popup(f, area, &format!("Review deployment · {}", av.repo), Color::Yellow);
 
     if !av.loaded {
@@ -134,7 +134,7 @@ pub(super) fn draw_approval(f: &mut Frame, app: &App) {
 
 pub(super) fn draw_annotations(f: &mut Frame, app: &App) {
     let Some(av) = &app.annotations else { return };
-    let area = centered(72, 70, f.area());
+    let area = overlay_area(f, app.compact, 72, 70);
     let inner = popup(f, area, &format!("Failures · {}", av.repo), red());
 
     if !av.loaded {
@@ -232,7 +232,7 @@ fn ann_glyph(level: AnnLevel) -> (&'static str, Color) {
 
 pub(super) fn draw_ref_picker(f: &mut Frame, app: &App) {
     let Some(rp) = &app.ref_picker else { return };
-    let area = centered(50, 70, f.area());
+    let area = overlay_area(f, app.compact, 50, 70);
     let inner = popup(f, area, &format!("Pick ref · {}", rp.repo), accent());
 
     if !rp.loaded {
@@ -292,7 +292,7 @@ pub(super) fn draw_ref_picker(f: &mut Frame, app: &App) {
 }
 
 pub(super) fn draw_errors(f: &mut Frame, app: &App) {
-    let area = centered(70, 60, f.area());
+    let area = overlay_area(f, app.compact, 70, 60);
     let inner = popup(f, area, &format!("Load errors ({})", app.errors.len()), red());
     let lines: Vec<Line> = app
         .errors
@@ -302,110 +302,203 @@ pub(super) fn draw_errors(f: &mut Frame, app: &App) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }
 
-pub(super) fn draw_help(f: &mut Frame, page: HelpPage) {
-    // Two columns so the whole reference fits without clipping on short
-    // terminals (a single column runs ~70 rows). Each row is kept short
-    // enough to fit its column at 120 columns wide.
-    let area = centered(96, 94, f.area());
-    let version = env!("CARGO_PKG_VERSION");
-    let title = match page {
-        HelpPage::Keys => format!("Help · actui {version} · Tab: pull request keys"),
-        HelpPage::PullRequests => format!("Help · actui {version} · pull requests · Tab: all other keys"),
-    };
-    let inner = popup(f, area, &title, accent());
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(inner);
+/// One block of the key reference: a heading and its `key — what it does` rows.
+pub(super) type Section = (&'static str, Vec<(&'static str, &'static str)>);
 
-    if page == HelpPage::PullRequests {
-        let (left, right) = super::prs::pr_help();
+/// The keys every screen answers, in the order both help layouts read them:
+/// five blocks down the left column and the rest down the right on a desktop,
+/// one readable row at a time on a phone.
+fn key_sections() -> Vec<Section> {
+    vec![
+        (
+            "Panes  (Repos ⟷ Runs ⟷ Jobs)",
+            vec![
+                ("Tab / S-Tab", "focus the next / previous pane"),
+                ("→ / l", "drill in (Repos → Runs → Jobs)"),
+                ("← / h / Bksp", "back out one pane"),
+                ("Esc", "clear search, then scope, then focus"),
+                ("Enter", "Runs: drill to jobs · Jobs: logs"),
+            ],
+        ),
+        (
+            "Navigation  (acts on the focused pane)",
+            vec![
+                ("j / k, ↑ / ↓", "move selection"),
+                ("g / G", "top / bottom (also Home / End)"),
+                ("PgUp / PgDn", "page up / down"),
+                ("mouse / touch", "wheel scrolls · click selects · tap again opens"),
+                ("drag a border", "resize a pane; a header edge, a column"),
+                ("a scrollbar", "drag the thumb · click track to page"),
+                ("=", "reset panes and columns to defaults"),
+            ],
+        ),
+        (
+            "Repos  (★ = pinned in config)",
+            vec![
+                ("p", "the repos list: sidebar, screen, or hidden"),
+                ("j / k", "scope the runs list to that repo"),
+                ("< / >", "narrow / widen the sidebar"),
+            ],
+        ),
+        (
+            "Logs view",
+            vec![
+                ("j / k, g / G", "move · jump to top / bottom"),
+                ("← / →", "scroll sideways"),
+                ("⏎ / Space / Tab", "fold / unfold a step"),
+                ("e / f", "expand all / fold all steps"),
+                ("p", "only lines near errors (failed jobs)"),
+                ("/  ·  n / N", "search · next / previous match"),
+                ("s", "save the log to a file"),
+                ("Esc / q", "close"),
+            ],
+        ),
+        (
+            "Live steps  (the job is still running)",
+            vec![("⏎ / l", "load the full log if it's ready"), ("c", "cancel the job's run")],
+        ),
+        (
+            "Filter & search",
+            vec![
+                ("1 - 5", "pick a filter tab (All … Success)"),
+                ("[ / ]", "previous / next filter tab"),
+                ("/", "search repo, workflow, title, branch"),
+            ],
+        ),
+        (
+            "Actions  (on the selected run)",
+            vec![
+                ("Enter / l / L", "open the job's logs (L from any pane)"),
+                ("o", "open on GitHub (the job, else the run)"),
+                ("t", "open the tag / release the run made"),
+                ("d", "dispatch a workflow"),
+                ("  ↳ in Repos", "in that repo, even with no runs"),
+                ("  ↳ form", "Tab field · Space/←→ change · ⏎ run"),
+                ("  ↳ ref field", "Space / → picks a branch or tag"),
+                ("c", "cancel the run"),
+                ("x / X", "re-run failed jobs / all jobs"),
+                ("R", "re-run the selected job"),
+                ("a", "approve a held run"),
+                ("  ↳ env review", "Space pick · c comment · ⏎ ok · x no"),
+                ("A", "artifacts · ⏎ downloads one"),
+                ("s", "self-hosted runners of your orgs"),
+                ("  ↳ in runners", "⏎ details · o open on GitHub · r reload"),
+                ("P", "your open PRs and review requests"),
+                ("w", "duration chart of the run's workflow"),
+                ("  ↳ in chart", "h/l move · ⏎ go to run · [ ] workflow"),
+                ("", "o open the run · r reload"),
+                ("v", "failure annotations (file:line)"),
+                ("  ↳ in failures", "⏎ jump to the log line · o open"),
+                ("r / F5", "refresh now (it also auto-refreshes)"),
+                ("E", "show repos that failed to load"),
+            ],
+        ),
+        (
+            "General",
+            vec![
+                ("?", "toggle this help"),
+                ("q / Ctrl-C", "quit"),
+                ("(auto)", "bell + toast when a run finishes"),
+            ],
+        ),
+    ]
+}
+
+/// The reference as two balanced columns of `help_row`s, blank between blocks.
+fn help_columns(sections: &[Section], split: usize) -> (Text<'static>, Text<'static>) {
+    let column = |parts: &[Section]| {
+        let mut lines: Vec<Line> = Vec::new();
+        for (i, (title, rows)) in parts.iter().enumerate() {
+            if i > 0 {
+                lines.push(Line::raw(""));
+            }
+            lines.push(hl(title));
+            lines.extend(rows.iter().map(|(k, d)| help_row(k, d)));
+        }
+        Text::from(lines)
+    };
+    (column(&sections[..split]), column(&sections[split..]))
+}
+
+/// The reference as one column, keys above their description: what a phone's
+/// width can show without cutting a sentence in half.
+fn help_stack(sections: &[Section]) -> Vec<Line<'static>> {
+    let mut out: Vec<Line> = Vec::new();
+    for (title, rows) in sections {
+        if !out.is_empty() {
+            out.push(Line::raw(""));
+        }
+        out.push(hl(title));
+        for (keys, desc) in rows {
+            out.push(Line::from(Span::styled(
+                format!("  {keys}"),
+                Style::default().fg(Color::Yellow),
+            )));
+            out.push(Line::from(Span::styled(
+                format!("    {desc}"),
+                Style::default().fg(text()),
+            )));
+        }
+    }
+    out
+}
+
+/// Where a popup goes: set in the middle of the screen where there's a desktop's
+/// worth of one, and given all of it where a 60% window is 24 columns of nothing.
+pub(super) fn overlay_area(f: &Frame, compact: bool, pct_x: u16, pct_y: u16) -> Rect {
+    if compact {
+        f.area()
+    } else {
+        centered(pct_x, pct_y, f.area())
+    }
+}
+
+/// The key reference. Two columns on a terminal wide enough for them; on a phone
+/// one column, paged, with every row readable.
+pub(super) fn draw_help(f: &mut Frame, app: &mut App) {
+    let version = env!("CARGO_PKG_VERSION");
+    let page = app.help_page;
+    let sections = match page {
+        HelpPage::Keys => key_sections(),
+        HelpPage::PullRequests => super::prs::pr_sections(),
+    };
+    let other = if page == HelpPage::Keys { "pull request keys" } else { "all other keys" };
+    if !app.compact {
+        let area = overlay_area(f, false, 96, 94);
+        let inner = popup(f, area, &format!("Help · actui {version} · Tab: {other}"), accent());
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(inner);
+        let split = if page == HelpPage::Keys { 5 } else { 4 };
+        let (left, right) = help_columns(&sections, split);
         f.render_widget(Paragraph::new(left), cols[0]);
         f.render_widget(Paragraph::new(right), cols[1]);
         return;
     }
-
-    let left = Text::from(vec![
-        hl("Panes  (Repos ⟷ Runs ⟷ Jobs)"),
-        help_row("Tab / S-Tab", "focus the next / previous pane"),
-        help_row("→ / l", "drill in (Repos → Runs → Jobs)"),
-        help_row("← / h / Bksp", "back out one pane"),
-        help_row("Esc", "clear search, then scope, then focus"),
-        help_row("Enter", "Runs: drill to jobs · Jobs: logs"),
-        Line::raw(""),
-        hl("Navigation  (acts on the focused pane)"),
-        help_row("j / k, ↑ / ↓", "move selection"),
-        help_row("g / G", "top / bottom (also Home / End)"),
-        help_row("PgUp / PgDn", "page up / down"),
-        help_row("mouse", "wheel scrolls · click selects"),
-        help_row("drag a border", "resize a pane; a header edge, a column"),
-        help_row("a scrollbar", "drag the thumb · click track to page"),
-        help_row("=", "reset panes and columns to defaults"),
-        Line::raw(""),
-        hl("Repos sidebar  (★ = pinned in config)"),
-        help_row("p", "show / hide the sidebar"),
-        help_row("j / k", "scope the runs list to that repo"),
-        help_row("< / >", "narrow / widen it"),
-        Line::raw(""),
-        hl("Logs view"),
-        help_row("j / k, g / G", "move · jump to top / bottom"),
-        help_row("← / →", "scroll sideways"),
-        help_row("⏎ / Space / Tab", "fold / unfold a step"),
-        help_row("e / f", "expand all / fold all steps"),
-        help_row("p", "only lines near errors (failed jobs)"),
-        help_row("/  ·  n / N", "search · next / previous match"),
-        help_row("s", "save the log to a file"),
-        help_row("Esc / q", "close"),
-        Line::raw(""),
-        hl("Live steps  (the job is still running)"),
-        help_row("⏎ / l", "load the full log if it's ready"),
-        help_row("c", "cancel the job's run"),
-    ]);
-
-    let right = Text::from(vec![
-        hl("Filter & search"),
-        help_row("1 - 5", "pick a filter tab (All … Success)"),
-        help_row("[ / ]", "previous / next filter tab"),
-        help_row("/", "search repo, workflow, title, branch"),
-        Line::raw(""),
-        hl("Actions  (on the selected run)"),
-        help_row("Enter / l / L", "open the job's logs (L from any pane)"),
-        help_row("o", "open on GitHub (the job, else the run)"),
-        help_row("t", "open the tag / release the run made"),
-        help_row("d", "dispatch a workflow"),
-        help_row("  ↳ in Repos", "in that repo, even with no runs"),
-        help_row("  ↳ form", "Tab field · Space/←→ change · ⏎ run"),
-        help_row("  ↳ ref field", "Space / → picks a branch or tag"),
-        help_row("c", "cancel the run"),
-        help_row("x / X", "re-run failed jobs / all jobs"),
-        help_row("R", "re-run the selected job"),
-        help_row("a", "approve a held run"),
-        help_row("  ↳ env review", "Space pick · c comment · ⏎ ok · x no"),
-        help_row("A", "artifacts · ⏎ downloads one"),
-        help_row("s", "self-hosted runners of your orgs"),
-        help_row("  ↳ in runners", "⏎ details · o open on GitHub · r reload"),
-        help_row("P", "your open PRs and review requests"),
-        help_row("w", "duration chart of the run's workflow"),
-        help_row("  ↳ in chart", "h/l move · ⏎ go to run · [ ] workflow"),
-        help_row("", "o open the run · r reload"),
-        help_row("v", "failure annotations (file:line)"),
-        help_row("  ↳ in failures", "⏎ jump to the log line · o open"),
-        help_row("r / F5", "refresh now (it also auto-refreshes)"),
-        help_row("E", "show repos that failed to load"),
-        Line::raw(""),
-        hl("General"),
-        help_row("?", "toggle this help"),
-        help_row("q / Ctrl-C", "quit"),
-        help_row("(auto)", "bell + toast when a run finishes"),
-    ]);
-
-    f.render_widget(Paragraph::new(left), cols[0]);
-    f.render_widget(Paragraph::new(right), cols[1]);
+    let rows = help_stack(&sections);
+    // The popup's own border and title row, and the hint line under it.
+    let per = (f.area().height as usize).saturating_sub(4).max(1);
+    app.help_view = per;
+    app.help_rows = rows.len();
+    let from = app.help_scroll.min(rows.len().saturating_sub(1));
+    let to = (from + per).min(rows.len());
+    // The title has to say where you are and what moves you, in a phone's width.
+    let tail = if page == HelpPage::Keys { "Tab: PR keys" } else { "Tab: keys" };
+    let inner = popup(
+        f,
+        f.area(),
+        &format!("Help {}-{}/{} · ⏎ more · {tail}", from + 1, to, rows.len()),
+        accent(),
+    );
+    let window = Paragraph::new(rows[from..to].to_vec()).wrap(Wrap { trim: true });
+    f.render_widget(window, inner);
 }
+
 
 pub(super) fn draw_dispatch(f: &mut Frame, app: &App) {
     let Some(d) = &app.dispatch else { return };
-    let area = centered(70, 70, f.area());
+    let area = overlay_area(f, app.compact, 70, 70);
     let inner = popup(f, area, &format!("Dispatch · {}", d.repo), accent());
 
     match d.stage {
@@ -545,7 +638,7 @@ fn draw_dispatch_form(f: &mut Frame, d: &crate::app::DispatchState, area: Rect) 
 
 pub(super) fn draw_confirm(f: &mut Frame, app: &App) {
     let Some(a) = &app.pending_action else { return };
-    let area = centered(50, 20, f.area());
+    let area = overlay_area(f, app.compact, 50, 20);
     let inner = popup(f, area, "Confirm", Color::Yellow);
     let body = Text::from(vec![
         Line::raw(""),

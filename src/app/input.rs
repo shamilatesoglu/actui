@@ -23,7 +23,38 @@ impl App {
             Mode::Normal => self.key_normal(key),
             Mode::Search => self.key_search(key),
             // Tab turns the page; any other key closes the help.
-            Mode::Help if key.code == KeyCode::Tab => self.help_page = self.help_page.other(),
+            Mode::Help if key.code == KeyCode::Tab => {
+                self.help_page = self.help_page.other();
+                self.help_scroll = 0;
+            }
+            // On a phone the reference is one long column, so the keys that move a
+            // list walk it instead of closing it.
+            Mode::Help
+                if self.compact
+                    && matches!(
+                        key.code,
+                        KeyCode::Enter
+                            | KeyCode::Char(' ')
+                            | KeyCode::Char('j')
+                            | KeyCode::Down
+                            | KeyCode::PageDown
+                    ) =>
+            {
+                // The window wraps once the end of the list is in view, so the
+                // short last page gets read rather than skipped.
+                if self.help_scroll + self.help_view >= self.help_rows {
+                    self.help_scroll = 0;
+                } else {
+                    self.help_scroll =
+                        (self.help_scroll + self.help_view).min(self.help_rows.saturating_sub(1));
+                }
+            }
+            Mode::Help
+                if self.compact
+                    && matches!(key.code, KeyCode::Char('k') | KeyCode::Up | KeyCode::PageUp) =>
+            {
+                self.help_scroll = self.help_scroll.saturating_sub(self.help_view);
+            }
             Mode::Help => self.mode = self.help_from,
             Mode::Logs => self.key_logs(key),
             Mode::Dispatch => self.key_dispatch(key),
@@ -102,7 +133,7 @@ impl App {
         if self.panes.dragging.is_none() {
             return false;
         }
-        let (sidebar, steps) = (self.repos.shown, self.steps_pane_open());
+        let (sidebar, steps) = (self.repos.placement.is_sidebar(), self.steps_pane_open());
         self.panes.drag_to(x, self.hit.body, sidebar, steps);
         true
     }
@@ -319,21 +350,34 @@ impl App {
                     self.click_repo_row(y);
                     true
                 } else if self.hit.runs.contains(pos) {
+                    let was = self.focus;
+                    let sel = self.table_state.selected();
                     self.focus = Focus::Runs;
                     let row = (y - self.hit.runs.y) as usize;
                     // Row 0 is the table's column header.
                     if row >= 1 {
                         let idx = self.table_state.offset() + row - 1;
                         if idx < self.view.len() {
-                            self.select_idx(idx);
+                            // Tapping the run already under the cursor opens it: one
+                            // finger has to do both jobs where there's no second pane.
+                            if self.compact && was == Focus::Runs && sel == Some(idx) {
+                                self.focus_jobs();
+                            } else {
+                                self.select_idx(idx);
+                            }
                         }
                     }
                     true
                 } else if self.hit.jobs.contains(pos) {
+                    let was = self.focus;
+                    let sel = self.jobs_state.selected();
                     let idx = self.jobs_state.offset() + (y - self.hit.jobs.y) as usize;
                     if idx < self.jobs.len() {
                         self.focus = Focus::Jobs;
                         self.jobs_state.select(Some(idx));
+                        if self.compact && was == Focus::Jobs && sel == Some(idx) {
+                            self.open_logs();
+                        }
                     }
                     true
                 } else {
@@ -351,18 +395,23 @@ impl App {
         }
         let mut right = self.hit.tabs.x;
         Filter::ALL.into_iter().find(|filt| {
-            right += filt.tab_width();
+            right += if self.compact { filt.compact_width() } else { filt.tab_width() };
             pos.x < right
         })
     }
 
-    /// Select the sidebar row under the pointer.
+    /// Select the repos row under the pointer. A second tap on the row that's
+    /// already picked leaves the list for the runs it scopes.
     pub(super) fn click_repo_row(&mut self, y: u16) {
-        self.focus = Focus::Repos;
         let row = self.repos.state.offset() + (y - self.hit.repos.y) as usize;
+        let again = self.focus == Focus::Repos && self.repos.state.selected() == Some(row);
+        self.focus = Focus::Repos;
         if row < self.repos.len() {
             self.repos.select(row);
             self.recompute_view();
+        }
+        if again && self.repos.placement == Placement::Screen {
+            self.focus = Focus::Runs;
         }
     }
 
@@ -485,23 +534,37 @@ impl App {
         self.recompute_view();
     }
 
-    /// Show or hide the repos sidebar. Hiding it drops the repo scope too, so
-    /// the runs list is never filtered by a pane you can't see.
+    /// Show or hide the repos list: as the sidebar where there's room for one,
+    /// as a screen of its own where there isn't. Hiding it drops the repo scope,
+    /// so the runs list is never filtered by a list you can't see.
+    ///
+    /// Where the list is a screen, `p` means "go there" and again means "come
+    /// back": it starts off screen there, so toggling its visibility would read
+    /// as a key that does nothing.
     fn toggle_repos_pane(&mut self) {
-        self.repos.visible = !self.repos.visible;
-        if !self.repos.visible {
-            self.repos.shown = false;
+        if self.compact {
             if self.focus == Focus::Repos {
                 self.focus = Focus::Runs;
+            } else {
+                self.repos.visible = true;
+                self.sync_layout(self.term_width, self.term_height);
+                self.focus = Focus::Repos;
             }
+            self.recompute_view();
+            return;
+        }
+        self.repos.visible = !self.repos.visible;
+        self.sync_layout(self.term_width, self.term_height);
+        if self.repos.placement == Placement::Screen && self.mode == Mode::Normal {
+            self.focus = Focus::Repos;
         }
         self.recompute_view();
     }
 
-    /// Widen or narrow the sidebar. A no-op while it's off screen — there's
-    /// nothing to resize.
+    /// Widen or narrow the sidebar. A no-op while it's not a sidebar — a screen
+    /// of its own is as wide as the terminal.
     fn resize_repos_pane(&mut self, delta: i32) {
-        if !self.repos.shown {
+        if !self.repos.placement.is_sidebar() {
             return;
         }
         self.panes.sidebar = (self.panes.sidebar as i32 + delta).max(0) as u16;
@@ -513,14 +576,14 @@ impl App {
     /// with, for when a drag has left the layout somewhere unhelpful.
     fn reset_layout(&mut self) {
         self.panes.reset();
-        self.panes.clamp(self.term_width, self.repos.shown, self.steps_pane_open());
+        self.panes.clamp(self.term_width, self.repos.placement.is_sidebar(), self.steps_pane_open());
         self.remember_layout();
         self.set_status("Layout reset", false);
     }
 
-    /// Move focus one pane along, skipping the sidebar while it's off screen.
+    /// Move focus one pane along, skipping the repos list while it's off screen.
     fn cycle_focus(&mut self, delta: i32) {
-        let order: &[Focus] = if self.repos.shown {
+        let order: &[Focus] = if self.repos.placement.on_screen() {
             &[Focus::Repos, Focus::Runs, Focus::Jobs]
         } else {
             &[Focus::Runs, Focus::Jobs]
@@ -543,11 +606,13 @@ impl App {
         }
     }
 
-    /// Back out one pane: Jobs to Runs to Repos.
+    /// Back out one pane: Jobs to Runs to Repos. Where the repos list is a screen
+    /// rather than a pane beside the runs, backing out of it lands on the runs.
     fn focus_left(&mut self) {
         self.focus = match self.focus {
             Focus::Jobs => Focus::Runs,
-            Focus::Runs if self.repos.shown => Focus::Repos,
+            Focus::Repos if self.repos.placement == Placement::Screen => Focus::Runs,
+            Focus::Runs if self.repos.placement.on_screen() => Focus::Repos,
             f => f,
         };
     }
@@ -555,10 +620,9 @@ impl App {
     fn focus_jobs(&mut self) {
         // The user wants the jobs now — don't sit out the debounce window.
         self.flush_jobs_fetch();
-        if self.jobs.is_empty() {
-            self.set_status("No jobs to focus (still loading?)", true);
-            return;
-        }
+        // Going there with nothing loaded yet is the normal case, not a refusal:
+        // the screen says `Loading jobs…` and the fetch answers it. On a phone
+        // this is the one gesture that moves between screens.
         self.focus = Focus::Jobs;
         self.ensure_job_selected();
     }
@@ -669,9 +733,10 @@ impl App {
             KeyCode::PageUp => lv.move_cursor(-page),
             KeyCode::Char('g') | KeyCode::Home => lv.cursor_to(true),
             KeyCode::Char('G') | KeyCode::End => lv.cursor_to(false),
-            // Horizontal scroll for lines wider than the pane.
-            KeyCode::Left => lv.hscroll = lv.hscroll.saturating_sub(8),
-            KeyCode::Right => lv.hscroll = (lv.hscroll + 8).min(2000),
+            // Horizontal scroll for lines wider than the pane. `h` / `l` as well,
+            // because a phone keyboard has no arrows to ask of.
+            KeyCode::Left | KeyCode::Char('h') => lv.hscroll = lv.hscroll.saturating_sub(8),
+            KeyCode::Right | KeyCode::Char('l') => lv.hscroll = (lv.hscroll + 8).min(2000),
             // Folding.
             KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Tab => lv.toggle_fold(),
             KeyCode::Char('e') => lv.set_all_collapsed(false), // expand all
@@ -929,6 +994,7 @@ impl App {
     /// Opens the help on `page` over the current screen; closing it returns there.
     pub(super) fn show_help(&mut self, page: HelpPage) {
         self.help_page = page;
+        self.help_scroll = 0;
         self.help_from = self.mode;
         self.mode = Mode::Help;
     }

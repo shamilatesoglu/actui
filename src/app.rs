@@ -14,8 +14,8 @@ mod timing;
 
 pub use logs::{LogsView, StepsView};
 pub use overlays::*;
-pub use panes::{min_body, Bar, Column, Divider, Panes, Press, Scrollable};
-pub use repos::ReposPane;
+pub use panes::{min_body, Bar, Column, COMPACT_WIDTH, Divider, Panes, Press, Scrollable};
+pub use repos::{Placement, ReposPane};
 pub use timing::{Layout as TimingLayout, Stats as TimingStats, TimingView};
 use timing::History as TimingHistory;
 pub(crate) use timing::HISTORY as TIMING_HISTORY;
@@ -23,7 +23,7 @@ pub use protocol::{AnnJob, Command, DataMsg, Fetch};
 pub use prs::*;
 pub(crate) use logs::{is_error_line, log_content};
 
-use crate::config::Config;
+use crate::config::{Config, Layout};
 use crate::github::{Actor, Job, RateLimit, Run, RunRepo, RunState, RunTag, Step};
 use crate::state::State;
 use chrono::{DateTime, Utc};
@@ -88,6 +88,28 @@ impl Filter {
     /// Columns the tab takes on screen.
     pub fn tab_width(&self) -> u16 {
         self.tab_title().chars().count() as u16
+    }
+    /// The tab as drawn where the terminal is a phone: the key and the state's
+    /// own glyph, so all five fit in the width of one.
+    pub fn compact_title(&self) -> String {
+        let key = Filter::ALL.iter().position(|f| f == self).unwrap_or(0) + 1;
+        format!(" {key}{} ", self.glyph())
+    }
+
+    /// Columns the compact tab takes on screen.
+    pub fn compact_width(&self) -> u16 {
+        self.compact_title().chars().count() as u16
+    }
+
+    /// The mark this filter is for, the same one the runs table draws.
+    pub fn glyph(&self) -> &'static str {
+        match self {
+            Filter::All => "◎",
+            Filter::Running => "⠹",
+            Filter::Queued => "○",
+            Filter::Failed => "✗",
+            Filter::Success => "✓",
+        }
     }
     fn matches(&self, s: RunState) -> bool {
         match self {
@@ -189,6 +211,8 @@ pub struct App {
 
     /// The repos sidebar, and the repo scope it puts on the runs list.
     pub repos: ReposPane,
+    /// One full-screen pane at a time, because the terminal is a phone.
+    pub compact: bool,
     /// Pane and column widths, and whatever divider the mouse is dragging.
     pub panes: Panes,
     /// What we remember between sessions: the layout, and repo use history.
@@ -242,6 +266,12 @@ pub struct App {
     timing_cache: HashMap<u64, TimingHistory>,
     pub pending_action: Option<PendingAction>,
     pub help_page: HelpPage,
+    /// Where the paged help is: the row it starts at, how many fit a screen, and
+    /// how many there are. The last two are recorded while drawing, like the hit
+    /// rects, so the keys page by exactly what's on screen.
+    pub(crate) help_scroll: usize,
+    pub(crate) help_view: usize,
+    pub(crate) help_rows: usize,
     /// The mode closing the help returns to.
     help_from: Mode,
     /// The mode a confirm prompt returns to.
@@ -278,8 +308,13 @@ pub struct App {
     next_placeholder_id: u64,
     /// Set when the next view rebuild should also re-order the repos sidebar.
     resort_repos: bool,
-    /// Terminal width at the last frame, so a resize can be bounded by it.
+    /// Terminal size at the last frame, so a resize can be bounded by it.
     term_width: u16,
+    /// Terminal height at the last frame: a window only a few rows tall gives
+    /// them to the list rather than to a header.
+    term_height: u16,
+    /// Arrangement asked for in the config; `compact` is what it resolved to.
+    layout: Layout,
 }
 
 impl App {
@@ -297,6 +332,7 @@ impl App {
             focus: Focus::Runs,
             errors: Vec::new(),
             repos: ReposPane::new(cfg),
+            compact: false,
             panes: Panes::new(&state),
             state,
             jobs: Vec::new(),
@@ -330,6 +366,9 @@ impl App {
             timing_cache: HashMap::new(),
             pending_action: None,
             help_page: HelpPage::default(),
+            help_scroll: 0,
+            help_view: 1,
+            help_rows: 1,
             help_from: Mode::Normal,
             confirm_from: Mode::Normal,
             pending_open_log_id: None,
@@ -346,6 +385,8 @@ impl App {
             next_placeholder_id: 0,
             resort_repos: true,
             term_width: u16::MAX,
+            term_height: u16::MAX,
+            layout: cfg.layout,
         }
     }
 
@@ -1003,25 +1044,59 @@ impl App {
         }
     }
 
-    /// Settle the layout for a terminal this wide: whether the sidebar is on
-    /// screen, and pane widths that still leave the runs table room. Keeps the
-    /// runs list in step too — a pane you can't see must not scope anything.
-    pub fn sync_layout(&mut self, term_width: u16) {
+    /// Settle the layout for a terminal this wide: whether the body is one pane
+    /// at a time, where the repos list goes, and pane widths that still leave
+    /// the runs table room. Keeps the runs list in step too — a list you can't
+    /// reach must not scope anything.
+    pub fn sync_layout(&mut self, term_width: u16, term_height: u16) {
         self.term_width = term_width;
+        self.term_height = term_height;
+        self.compact = match self.layout {
+            Layout::Wide => false,
+            Layout::Compact => true,
+            Layout::Auto => term_width < COMPACT_WIDTH,
+        };
         // The live-steps pane is a fourth column, so it counts towards the room
         // the sidebar needs to earn its place — at its narrowest, since the
         // clamp below will squeeze it to fit.
         let steps = self.steps_pane_open();
-        let shown = self.repos.visible && term_width >= self.panes.sidebar + min_body(steps);
-        self.panes.clamp(term_width, shown, steps);
-        if shown == self.repos.shown {
-            return;
+        let sidebar = !self.compact
+            && self.repos.visible
+            && term_width >= self.panes.sidebar + min_body(steps);
+        if !self.compact {
+            self.panes.clamp(term_width, sidebar, steps);
         }
-        self.repos.shown = shown;
-        if !shown && self.focus == Focus::Repos {
+        // With no room for a column beside the runs, the repos list still gets a
+        // screen of its own, so `p` is never a dead key.
+        let placement = match (self.repos.visible, sidebar) {
+            (false, _) => Placement::Hidden,
+            (true, true) => Placement::Sidebar,
+            (true, false) => Placement::Screen,
+        };
+        let changed = placement != self.repos.placement;
+        self.repos.placement = placement;
+        // The cursor cannot sit on a list that isn't there — that would leave the
+        // runs drawn under hints for the repos.
+        if placement == Placement::Hidden && self.focus == Focus::Repos {
             self.focus = Focus::Runs;
         }
-        self.recompute_view();
+        if changed {
+            self.recompute_view();
+        }
+    }
+
+    /// Whether the chrome is one line rather than a boxed header: on a phone
+    /// every row belongs to the list, and so it does in a wide window a few rows
+    /// tall, where a four-row header is most of the screen.
+    pub fn slim(&self) -> bool {
+        self.compact || self.term_height < 12
+    }
+
+    /// Whether the repos list is what you're looking at right now: the sidebar,
+    /// or the screen the cursor happens to be on.
+    pub fn repos_on_screen(&self) -> bool {
+        self.repos.placement.is_sidebar()
+            || (self.repos.placement == Placement::Screen && self.focus == Focus::Repos)
     }
 
     /// Whether the live-steps pane is up, which changes how the body splits.
@@ -1370,7 +1445,7 @@ mod tests {
     #[test]
     fn repo_scope_limits_the_runs_view() {
         let mut app = App::new(&Config::default());
-        app.repos.shown = true;
+        app.repos.placement = Placement::Sidebar;
         app.runs = vec![run_in("org/api", 1), run_in("org/web", 2)];
         app.recompute_view();
         assert_eq!(app.view.len(), 2, "the All repos row shows everything");
@@ -1380,8 +1455,8 @@ mod tests {
         assert_eq!(app.view.len(), 1);
         assert_eq!(app.runs[app.view[0]].repository.full_name, "org/web");
 
-        // A hidden sidebar must not filter the list.
-        app.repos.shown = false;
+        // A hidden repos list must not filter the list of runs.
+        app.repos.placement = Placement::Hidden;
         app.recompute_view();
         assert_eq!(app.view.len(), 2);
     }
@@ -1389,7 +1464,7 @@ mod tests {
     #[test]
     fn scoping_to_a_repo_asks_for_more_of_its_history() {
         let mut app = App::new(&Config::default());
-        app.repos.shown = true;
+        app.repos.placement = Placement::Sidebar;
         app.runs = vec![run_in("org/api", 1), run_in("org/web", 2)];
         app.recompute_view();
         assert!(app.pending.is_empty());
@@ -1466,7 +1541,7 @@ mod tests {
         use crossterm::event::{KeyCode, KeyEvent};
 
         let mut app = App::new(&Config::default());
-        app.repos.shown = true;
+        app.repos.placement = Placement::Sidebar;
         app.apply(DataMsg::Repos(vec!["org/quiet".into()]));
         app.recompute_view();
         app.focus = Focus::Repos;

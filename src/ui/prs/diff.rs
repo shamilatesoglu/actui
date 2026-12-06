@@ -17,7 +17,14 @@ const DRAFT_MARK: &str = "\u{270E}";
 
 /// The Files tab. `drafts` are the pending review's comments, marked on
 /// their rows.
-pub(super) fn draw_files(f: &mut Frame, view: &mut PrView, area: Rect, spin: &'static str, drafts: &[DraftComment]) {
+pub(super) fn draw_files(
+    f: &mut Frame,
+    view: &mut PrView,
+    area: Rect,
+    spin: &'static str,
+    drafts: &[DraftComment],
+    compact: bool,
+) {
     let FilesState { files, sel, diff, .. } = &mut view.files;
     let files = match files {
         Loadable::Loading => {
@@ -34,10 +41,18 @@ pub(super) fn draw_files(f: &mut Frame, view: &mut PrView, area: Rect, spin: &'s
         }
         Loadable::Ready(files) => files,
     };
-    let list_width = (area.width / 3).min(LIST_WIDTH);
-    let [left, _, right] =
-        Layout::horizontal([Constraint::Length(list_width), Constraint::Length(2), Constraint::Min(0)]).areas(area);
-    draw_file_list(f, files, sel, diff.is_none(), left);
+    // Where there's no room for both, the list owns the screen until a file is
+    // open, then the diff does; `h` is already the way back to the list.
+    let [left, _, right] = if compact {
+        [area, Rect::default(), area]
+    } else {
+        let list_width = (area.width / 3).min(LIST_WIDTH);
+        Layout::horizontal([Constraint::Length(list_width), Constraint::Length(2), Constraint::Min(0)]).areas(area)
+    };
+    let open = diff.is_some();
+    if !(compact && open) {
+        draw_file_list(f, files, sel, !open, left);
+    }
 
     let shown = diff.as_ref().map(|d| d.file).or(sel.selected());
     let Some(file) = shown.and_then(|at| files.get(at)) else { return };

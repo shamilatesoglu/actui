@@ -233,8 +233,8 @@ async fn run(
     let mut redraw = true;
     loop {
         if redraw {
-            let width = terminal.size().map(|s| s.width).unwrap_or(u16::MAX);
-            app.sync_layout(width);
+            let size = terminal.size().unwrap_or(ratatui::layout::Size::new(u16::MAX, u16::MAX));
+            app.sync_layout(size.width, size.height);
             terminal.draw(|f| ui::draw(f, &mut app))?;
             redraw = false;
         }
@@ -767,25 +767,33 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                 }
                 if cfg.notify {
                     // Showing a toast can briefly block; keep it off the UI thread.
-                    tokio::task::spawn_blocking(move || {
-                        use notify_rust::Notification;
-                        let mut n = Notification::new();
-                        n.summary(&title).body(&body).appname("actui");
-                        #[cfg(target_os = "linux")]
-                        n.urgency(if failed {
-                            notify_rust::Urgency::Critical
-                        } else {
-                            notify_rust::Urgency::Normal
-                        });
-                        #[cfg(not(target_os = "linux"))]
-                        let _ = failed;
-                        let _ = n.show();
-                    });
+                    tokio::task::spawn_blocking(move || desktop_notify(title, body, failed));
                 }
             }
         }
     }
 }
+
+/// Post an OS desktop notification. `--no-default-features` builds this out, so
+/// a phone or a minimal system needn't link a notification library at all.
+#[cfg(feature = "notify")]
+fn desktop_notify(title: String, body: String, failed: bool) {
+    use notify_rust::Notification;
+    let mut n = Notification::new();
+    n.summary(&title).body(&body).appname("actui");
+    #[cfg(target_os = "linux")]
+    n.urgency(if failed {
+        notify_rust::Urgency::Critical
+    } else {
+        notify_rust::Urgency::Normal
+    });
+    #[cfg(not(target_os = "linux"))]
+    let _ = failed;
+    let _ = n.show();
+}
+
+#[cfg(not(feature = "notify"))]
+fn desktop_notify(_title: String, _body: String, _failed: bool) {}
 
 /// Discover repos, then stream their recent runs back as they arrive.
 fn spawn_refresh(

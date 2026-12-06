@@ -29,7 +29,7 @@ const PAD: f32 = 12.0;
 fn write_readme_screenshot() {
     set_theme(Theme::dark());
     let mut app = demo();
-    app.sync_layout(WIDTH);
+    app.sync_layout(WIDTH, HEIGHT);
     let backend = ratatui::backend::TestBackend::new(WIDTH, HEIGHT);
     let mut term = ratatui::Terminal::new(backend).unwrap();
     term.draw(|f| draw(f, &mut app)).unwrap();

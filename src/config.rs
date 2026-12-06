@@ -3,6 +3,22 @@
 use serde::Deserialize;
 use std::path::PathBuf;
 
+/// How the panes are arranged. `auto` reads the terminal's width: below the
+/// point where the runs table and a detail pane can't both hold their minimum
+/// (see `app::panes::COMPACT_WIDTH`), the body draws one full-screen pane at a
+/// time and you drill in with `Enter` — the layout a phone or a narrow split
+/// window needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    #[default]
+    Auto,
+    /// Always side by side, however cramped.
+    Wide,
+    /// Always one pane at a time, however much room there is.
+    Compact,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -37,6 +53,9 @@ pub struct Config {
     /// Color theme: "auto" (match the terminal's own colors), "dark", or
     /// "light".
     pub theme: String,
+    /// Pane arrangement: "auto" (one pane at a time on a narrow terminal),
+    /// "wide" (always side by side) or "compact" (always one pane at a time).
+    pub layout: Layout,
     /// Show the repos sidebar on start (`p` toggles it at runtime).
     pub sidebar: bool,
     /// Repos kept at the top of the sidebar, in this order.
@@ -62,6 +81,7 @@ impl Default for Config {
             notify: true,
             bell: true,
             theme: "auto".to_string(),
+            layout: Layout::default(),
             sidebar: true,
             pinned: Vec::new(),
             sort: "alpha".to_string(),

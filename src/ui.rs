@@ -10,8 +10,8 @@ mod screenshot;
 mod timing;
 
 use crate::app::{
-    is_error_line, log_content, App, Bar, Column, Divider, Fetch, Filter, Focus, Mode, Panes, RunnerHome,
-    RunnerRow, RunnerStatus, Scrollable,
+    is_error_line, log_content, App, Bar, Column, Divider, Fetch, Filter, Focus, Mode, Panes, Placement,
+    RunnerHome, RunnerRow, RunnerStatus, Scrollable,
 };
 use crate::github::{Job, Run, RunState, RunTag, Step};
 use ansi_to_tui::IntoText;
@@ -335,13 +335,16 @@ fn popup(f: &mut Frame, area: Rect, title: &str, accent: Color) -> Rect {
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    // A phone's rows are worth more than a border: the slim header is one line,
+    // and the pane's own border separates it from the tabs.
+    let header = if app.slim() { 1 } else { 4 };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(4), // header: borders + brand row + breadcrumb/status row
-            Constraint::Length(1), // tabs
-            Constraint::Min(3),    // body
-            Constraint::Length(1), // footer
+            Constraint::Length(header), // header: brand, counts, status
+            Constraint::Length(1),     // tabs
+            Constraint::Min(3),        // body
+            Constraint::Length(1),     // footer
         ])
         .split(f.area());
 
@@ -365,7 +368,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     prs::draw_merge_dialog(f, app);
 
     match app.mode {
-        Mode::Help => draw_help(f, app.help_page),
+        Mode::Help => draw_help(f, app),
         Mode::Dispatch => draw_dispatch(f, app),
         Mode::Confirm => draw_confirm(f, app),
         Mode::Errors => draw_errors(f, app),
@@ -378,6 +381,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
+    if app.slim() {
+        return draw_header_compact(f, app, area);
+    }
     let (running, queued, failed, success) = app.counts();
     let block = Block::default()
         .borders(Borders::ALL)
@@ -403,43 +409,7 @@ fn draw_header(f: &mut Frame, app: &App, area: Rect) {
         Span::styled(format!("  {} runs", app.runs.len()), Style::default().fg(dim())),
     ]);
 
-    let mut right = Vec::new();
-    if let Some(secs) = app.paused_secs {
-        right.push(Span::styled(
-            format!("  rate-limited · resuming in {secs}s ", ),
-            Style::default().fg(red()).add_modifier(Modifier::BOLD),
-        ));
-    } else if app.loading && app.repos_total > 0 {
-        right.push(Span::styled(
-            format!("  scanning {}/{} repos ", app.repos_done, app.repos_total),
-            Style::default().fg(Color::Yellow),
-        ));
-    }
-    if !app.errors.is_empty() {
-        right.push(Span::styled(
-            format!(" ⚠ {} (E) ", app.errors.len()),
-            Style::default().fg(red()).add_modifier(Modifier::BOLD),
-        ));
-    }
-    if let Some(rl) = &app.rate {
-        let c = if rl.remaining < 200 { red() } else { dim() };
-        let pct = if rl.limit > 0 {
-            (rl.remaining as f64 / rl.limit as f64 * 100.0).round() as u32
-        } else {
-            0
-        };
-        right.push(Span::styled(
-            format!(" api {pct}% "),
-            Style::default().fg(c),
-        ));
-    }
-    if let Some(ts) = app.last_refresh {
-        right.push(Span::styled(
-            format!(" updated {} ", fmt_age(ts)),
-            Style::default().fg(dim()),
-        ));
-    }
-    let status = Line::from(right).alignment(Alignment::Right);
+    let status = Line::from(status_spans(app, false)).alignment(Alignment::Right);
     let crumbs = Line::from(breadcrumb(app));
 
     let split = Layout::default()
@@ -457,6 +427,94 @@ fn chip(icon: &str, n: usize, color: Color) -> Span<'static> {
         format!(" {icon} {n} "),
         Style::default().fg(color).add_modifier(Modifier::BOLD),
     )
+}
+
+/// A count in the one-line header: the state's glyph and the number, no box.
+fn mini(icon: &str, n: usize, color: Color) -> Span<'static> {
+    Span::styled(
+        format!("{icon}{n} "),
+        Style::default().fg(color).add_modifier(Modifier::BOLD),
+    )
+}
+
+/// Everything the four header rows say, in one line, in the order a narrow
+/// screen should give them up. The pane titles carry the breadcrumb, so it
+/// isn't repeated here.
+fn draw_header_compact(f: &mut Frame, app: &App, area: Rect) {
+    let (running, queued, failed, success) = app.counts();
+    let spin = if app.loading { SPINNER[app.spinner] } else { "  " };
+    let mut parts = vec![
+        Span::styled(
+            " actui ",
+            Style::default().fg(accent()).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!("@{}  ", app.user), Style::default().fg(dim())),
+        Span::styled(format!("{spin} "), Style::default().fg(Color::Yellow)),
+        mini(Filter::Running.glyph(), running, Color::Yellow),
+        mini(Filter::Queued.glyph(), queued, Color::Cyan),
+        mini(Filter::Failed.glyph(), failed, red()),
+        mini(Filter::Success.glyph(), success, Color::Green),
+    ];
+    parts.extend(status_spans(app, true));
+    // Cut from the tail: losing "updated 12s" beats losing the failure count.
+    let mut width = spans_width(&parts);
+    while width > area.width as usize && parts.len() > 1 {
+        width -= parts.pop().map_or(0, |s| s.content.chars().count());
+    }
+    f.render_widget(Paragraph::new(Line::from(parts)), area);
+}
+
+/// The status the header carries, most urgent first: what the API is doing, what
+/// failed to load, how stale the screen is. `slim` is the wording a phone's one
+/// line has room for; the wide form reads better in a window.
+fn status_spans(app: &App, slim: bool) -> Vec<Span<'static>> {
+    let pad = if slim { " " } else { "  " };
+    let mut out = Vec::new();
+    if let Some(secs) = app.paused_secs {
+        out.push(Span::styled(
+            format!(
+                "{pad}rate-limited{}{secs}s ",
+                if slim { " " } else { " · resuming in " }
+            ),
+            Style::default().fg(red()).add_modifier(Modifier::BOLD),
+        ));
+    } else if app.loading && app.repos_total > 0 {
+        out.push(Span::styled(
+            format!(
+                "{pad}scanning {}/{}{} ",
+                app.repos_done,
+                app.repos_total,
+                if slim { "" } else { " repos" }
+            ),
+            Style::default().fg(Color::Yellow),
+        ));
+    }
+    if !app.errors.is_empty() {
+        out.push(Span::styled(
+            format!(" ⚠ {}{} ", app.errors.len(), if slim { "" } else { " (E)" }),
+            Style::default().fg(red()).add_modifier(Modifier::BOLD),
+        ));
+    }
+    if let Some(rl) = &app.rate {
+        let c = if rl.remaining < 200 { red() } else { dim() };
+        let pct = if rl.limit > 0 {
+            (rl.remaining as f64 / rl.limit as f64 * 100.0).round() as u32
+        } else {
+            0
+        };
+        out.push(Span::styled(format!(" api {pct}% "), Style::default().fg(c)));
+    }
+    if let Some(ts) = app.last_refresh {
+        out.push(Span::styled(
+            format!(" updated {} ", fmt_age(ts)),
+            Style::default().fg(dim()),
+        ));
+    }
+    out
+}
+
+fn spans_width(spans: &[Span]) -> usize {
+    spans.iter().map(|s| s.content.chars().count()).sum()
 }
 
 /// `Runs › Jobs › Logs` with the current depth highlighted.
@@ -477,7 +535,7 @@ fn breadcrumb(app: &App) -> Vec<Span<'static>> {
     };
     let sep = || Span::styled(" › ", Style::default().fg(dim()));
     let mut out = vec![Span::raw("  ")];
-    if app.repos.shown {
+    if app.repos_on_screen() {
         out.push(crumb("Repos", at_repos, true));
         out.push(sep());
     }
@@ -497,7 +555,7 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
     let elsewhere = matches!(app.mode, Mode::Runners | Mode::Timing) || app.shows_prs();
     let titles: Vec<Line> = Filter::ALL
         .iter()
-        .map(|filt| Line::from(filt.tab_title()))
+        .map(|filt| Line::from(if app.compact { filt.compact_title() } else { filt.tab_title() }))
         .collect();
     let sel = Filter::ALL.iter().position(|x| *x == app.filter).unwrap_or(0);
     // The filter belongs to the runs list, so it stops shouting while another
@@ -518,16 +576,36 @@ fn draw_tabs(f: &mut Frame, app: &mut App, area: Rect) {
 
     // The screens pack in from the right, and only while they still clear the
     // filter labels — half a switcher written over "Success" helps nobody.
-    let floor = area.x + Filter::ALL.iter().map(Filter::tab_width).sum::<u16>();
+    let floor = area.x
+        + Filter::ALL
+            .iter()
+            .map(|filt| if app.compact { filt.compact_width() } else { filt.tab_width() })
+            .sum::<u16>();
+    // On a phone the switcher is a glyph: four columns each, and `?` says what
+    // they are and which key does the same.
+    let waiting = app.prs.list.waiting();
+    let (runners_label, timing_label, prs_label) = if app.compact {
+        (
+            " ⚙ ".to_string(),
+            " ◷ ".to_string(),
+            if waiting > 0 { format!(" ⇄{waiting} ") } else { " ⇄ ".to_string() },
+        )
+    } else {
+        (
+            " ⚙ Runners  s ".to_string(),
+            " ◷ Duration  w ".to_string(),
+            if waiting == 0 {
+                " ⇄ PRs  P ".to_string()
+            } else {
+                format!(" ⇄ PRs {waiting}  P ")
+            },
+        )
+    };
     let mut right = area.right();
     app.hit.runners_tab =
-        screen_tab(f, &mut right, floor, area, " ⚙ Runners  s ", app.mode == Mode::Runners);
+        screen_tab(f, &mut right, floor, area, &runners_label, app.mode == Mode::Runners);
     app.hit.timing_tab =
-        screen_tab(f, &mut right, floor, area, " ◷ Duration  w ", app.mode == Mode::Timing);
-    let prs_label = match app.prs.list.waiting() {
-        0 => " ⇄ PRs  P ".to_string(),
-        n => format!(" ⇄ PRs {n}  P "),
-    };
+        screen_tab(f, &mut right, floor, area, &timing_label, app.mode == Mode::Timing);
     app.hit.prs_tab = screen_tab(f, &mut right, floor, area, &prs_label, app.shows_prs());
 }
 
@@ -557,6 +635,41 @@ fn screen_tab(
 }
 
 fn draw_body(f: &mut Frame, app: &mut App, area: Rect) {
+    // The repos list gets a screen of its own wherever it isn't a column.
+    let repos_screen = app.repos.placement == Placement::Screen
+        && app.focus == Focus::Repos
+        && matches!(app.mode, Mode::Normal | Mode::Search);
+    if app.compact {
+        // One pane at a time: the body is whatever the cursor is on, and ⏎ / ⌫
+        // walk the depth the breadcrumb used to spell out. The screens that
+        // replace the panes outright — runners, duration, PRs, logs — own the
+        // whole body either way.
+        app.hit.body = area;
+        if repos_screen {
+            draw_repos(f, app, area);
+        } else if app.steps_pane_open() {
+            draw_steps_pane(f, app, area);
+        } else if matches!(app.mode, Mode::Normal | Mode::Search) {
+            match app.focus {
+                Focus::Jobs => draw_detail(f, app, area),
+                Focus::Runs | Focus::Repos => draw_table(f, app, area),
+            }
+        } else {
+            draw_body_panes(f, app, area);
+        }
+        return;
+    }
+    if repos_screen {
+        app.hit.body = area;
+        draw_repos(f, app, area);
+        return;
+    }
+    draw_body_panes(f, app, area);
+}
+
+/// The body as columns: the panes beside the runs list, or whichever full-screen
+/// view the current mode puts up instead of them.
+fn draw_body_panes(f: &mut Frame, app: &mut App, area: Rect) {
     // The org-runners view keeps the sidebar it's reached from beside it.
     if app.mode == Mode::Runners {
         app.hit.body = area;
@@ -631,7 +744,7 @@ fn draw_sidebar(
     app: &mut App,
     area: Rect,
 ) -> (Rect, Vec<(Divider, u16, u16)>) {
-    if !app.repos.shown {
+    if !app.repos.placement.is_sidebar() {
         return (area, Vec::new());
     }
     let cols = Layout::default()
@@ -772,19 +885,31 @@ fn draw_table(f: &mut Frame, app: &mut App, area: Rect) {
 
 fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
     let focused = app.focus == Focus::Jobs;
-    let inner = pane(f, area, "Detail", focused);
-
     let Some(run) = app.selected_run() else {
+        let inner = pane(f, area, "Detail", focused);
         f.render_widget(
             Paragraph::new("Select a run to see details.").style(Style::default().fg(dim())),
             inner,
         );
         return;
     };
+    // The screen is all title bar and run, so name the repo in the title.
+    let title = if app.compact {
+        format!("Detail · {}", run.repository.full_name)
+    } else {
+        "Detail".to_string()
+    };
+    let inner = pane(f, area, &title, focused);
 
     // The tag row earns its own line rather than crowding out the run info.
     let tag = app.selected_tag().cloned();
-    let info_h = if tag.is_some() { 10 } else { 9 };
+    let info_h = if app.compact {
+        2
+    } else if tag.is_some() {
+        10
+    } else {
+        9
+    };
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(info_h), Constraint::Min(3)])
@@ -813,27 +938,73 @@ fn draw_detail(f: &mut Frame, app: &mut App, area: Rect) {
     if run.needs_approval() {
         first.push(Span::styled("  · press a", Style::default().fg(dim())));
     }
-    let mut info = vec![Line::from(first)];
-    // Right under the state line: this is what the run produced, and up here it
-    // survives a short pane instead of being the first row cut.
-    if let Some(t) = &tag {
-        info.push(tag_line(t, rows[0].width));
+    if let (true, Some(t)) = (app.compact, &tag) {
+        // No row left to spare for it, so the tag rides the state line.
+        first.push(Span::styled(
+            format!("  {}", t.label()),
+            Style::default().fg(dim()),
+        ));
     }
-    info.extend([
-        kv("repo", &run.repository.full_name),
-        kv("flow", run.workflow_name()),
-        kv("title", run.title()),
-        kv("branch", run.head_branch.as_deref().unwrap_or("-")),
-        kv("event", &run.event),
-        kv("actor", run.actor.as_ref().map(|a| a.login.as_str()).unwrap_or("-")),
-        kv("started", &fmt_dt(run.run_started_at.unwrap_or(run.created_at))),
-    ]);
+    let mut info = vec![Line::from(first)];
+    if app.compact {
+        // One dense line does the work of the seven label rows.
+        info.push(run_summary(run, rows[0].width));
+    } else {
+        // Right under the state line: this is what the run produced, and up here it
+        // survives a short pane instead of being the first row cut.
+        if let Some(t) = &tag {
+            info.push(tag_line(t, rows[0].width));
+        }
+        info.extend([
+            kv("repo", &run.repository.full_name),
+            kv("flow", run.workflow_name()),
+            kv("title", run.title()),
+            kv("branch", run.head_branch.as_deref().unwrap_or("-")),
+            kv("event", &run.event),
+            kv("actor", run.actor.as_ref().map(|a| a.login.as_str()).unwrap_or("-")),
+            kv("started", &fmt_dt(run.run_started_at.unwrap_or(run.created_at))),
+        ]);
+    }
     info.truncate(rows[0].height as usize);
     // `trim: false`: these rows are right-aligned labels, and trimming would
     // strip the very padding that lines them up.
     f.render_widget(Paragraph::new(info).wrap(Wrap { trim: false }), rows[0]);
 
     draw_jobs(f, app, rows[1]);
+}
+
+/// What the run is, on the line where a phone has no room for label rows: the
+/// same facts in the order they're read, cut to the pane rather than wrapped
+/// over the jobs list.
+fn run_summary(run: &Run, width: u16) -> Line<'static> {
+    let dim = Style::default().fg(dim());
+    let sep = || Span::styled(" · ", dim);
+    let parts = vec![
+        Span::styled(run.workflow_name().to_string(), Style::default().fg(text())),
+        sep(),
+        Span::styled(run.title().to_string(), Style::default().fg(text())),
+        sep(),
+        Span::styled(run.head_branch.as_deref().unwrap_or("-").to_string(), dim),
+        sep(),
+        Span::styled(run.event.clone(), dim),
+        sep(),
+        Span::styled(
+            run.actor
+                .as_ref()
+                .map_or("-".to_string(), |a| a.login.clone()),
+            dim,
+        ),
+        sep(),
+        Span::styled(
+            fmt_dt(run.run_started_at.unwrap_or(run.created_at)),
+            dim,
+        ),
+    ];
+    if spans_width(&parts) > width as usize {
+        let plain: String = parts.iter().map(|s| s.content.as_ref()).collect();
+        return Line::from(Span::styled(truncate(&plain, width as usize), dim));
+    }
+    Line::from(parts)
 }
 
 fn draw_jobs(f: &mut Frame, app: &mut App, area: Rect) {
@@ -862,16 +1033,24 @@ fn draw_jobs(f: &mut Frame, app: &mut App, area: Rect) {
     // Long label lists wrap, but never past three rows: the log preview
     // below matters more.
     let runner_h = wrapped_height(&runner, inner.width).min(3);
+    // Jobs are the point of the screen once you're on it, so one pane at a time
+    // lets the list have every row the run info leaves it.
+    let tallest = if app.compact { 14 } else { 6 };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(jobs_len.clamp(3, 6) as u16),
+            Constraint::Length(jobs_len.clamp(3, tallest) as u16),
             Constraint::Length(runner_h),
             Constraint::Min(3),
         ])
         .split(inner);
 
     let jobs_fetching = app.jobs_run_id.is_some_and(|id| app.is_fetching(&Fetch::Jobs(id)));
+    let name_w = if app.compact {
+        (inner.width as usize).saturating_sub(12).max(20)
+    } else {
+        28
+    };
     let items: Vec<ListItem> = app
         .jobs
         .iter()
@@ -879,7 +1058,7 @@ fn draw_jobs(f: &mut Frame, app: &mut App, area: Rect) {
             let (icon, color) = status_glyph(&j.status, j.conclusion.as_deref(), SPINNER[app.spinner]);
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{icon} "), Style::default().fg(color)),
-                Span::raw(truncate(&j.name, 28)),
+                Span::raw(truncate(&j.name, name_w)),
                 Span::styled(format!("  {}", job_dur(j)), Style::default().fg(dim())),
             ]))
         })
@@ -1105,15 +1284,20 @@ fn draw_runners_pane(f: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    // With the detail pane open, split the body: list on the left, the selected
-    // runner's details on the right.
+    // With the detail pane open, split the body: list and the selected runner's
+    // details side by side, or one above the other where there's no width for a
+    // 23-column list and a 17-column detail.
     let detail_open = rv.detail_open && rv.selected_runner().is_some();
     let (list_area, detail_area) = if detail_open {
-        let cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
+        let parts = Layout::default()
+            .direction(if app.compact {
+                Direction::Vertical
+            } else {
+                Direction::Horizontal
+            })
+            .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
             .split(body);
-        (cols[0], Some(cols[1]))
+        (parts[0], Some(parts[1]))
     } else {
         (body, None)
     };
@@ -1323,7 +1507,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
         (
             vec![
                 "j/k move".into(),
-                "←/→ scroll".into(),
+                if app.compact { "h/l scroll".into() } else { "←/→ scroll".into() },
                 "⏎ fold".into(),
                 "e/f all".into(),
                 format!("p preview{errors}"),
@@ -1336,7 +1520,13 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     } else {
         match app.focus {
             Focus::Runs => {
-                let mut hints = owned(&["j/k move", "⏎/l jobs", "/ search", "o open", "d dispatch"]);
+                let mut hints = if app.compact {
+                    // A phone's tab row is glyphs, so the screens it hides are the
+                    // first hints, and `⏎` has no `l` to share it with here.
+                    owned(&["⏎ jobs", "p repos", "/ search", "s runners", "P PRs", "w durations"])
+                } else {
+                    owned(&["j/k move", "⏎/l jobs", "/ search", "o open", "d dispatch"])
+                };
                 // Only advertise `a approve` when the selected run is actually held.
                 if app.selected_run().is_some_and(|r| r.needs_approval()) {
                     hints.push("a approve".into());
@@ -1373,7 +1563,7 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
                     "v failures",
                     "A artifacts",
                     "s runners",
-                    "←/Esc back",
+                    if app.compact { "⌫ back" } else { "←/Esc back" },
                     "o open",
                 ]),
                 vec!["? help", "q quit"],
@@ -1381,11 +1571,11 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
             Focus::Repos => (
                 owned(&[
                     "j/k repo",
-                    "⏎/→ runs",
+                    if app.compact { "⏎ runs" } else { "⏎/→ runs" },
                     "d dispatch here",
                     "< > resize",
                     "= reset",
-                    "Esc all repos",
+                    if app.compact { "⌫ all repos" } else { "Esc all repos" },
                     "p hide",
                 ]),
                 vec!["? help", "q quit"],
@@ -2145,7 +2335,7 @@ mod tests {
     /// Draw the whole screen into an off-screen terminal and read it back, so
     /// layout changes are checked against what actually lands on the grid.
     pub(super) fn screen(app: &mut App, w: u16, h: u16) -> String {
-        app.sync_layout(w);
+        app.sync_layout(w, h);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         term.draw(|f| draw(f, app)).unwrap();
         let buf = term.backend().buffer().clone();
@@ -2242,7 +2432,7 @@ mod tests {
     #[test]
     fn scoping_to_a_repo_drops_the_repository_column() {
         let mut app = demo_app();
-        app.sync_layout(120);
+        app.sync_layout(120, 18);
         assert!(app.repos.select_repo("org/web"));
         app.recompute_view();
         let out = screen(&mut app, 120, 14);
@@ -2304,7 +2494,7 @@ mod tests {
     #[test]
     fn a_repo_with_no_runs_points_at_dispatch() {
         let mut app = demo_app();
-        app.sync_layout(120);
+        app.sync_layout(120, 18);
         assert!(app.repos.select_repo("org/quiet-one"));
         app.recompute_view();
         let out = screen(&mut app, 120, 14);
@@ -2334,7 +2524,7 @@ mod tests {
 
         let mut app = demo_app();
         let before = app.panes.sidebar;
-        app.sync_layout(120);
+        app.sync_layout(120, 18);
         app.handle_key(KeyEvent::from(KeyCode::Char('>')));
         app.handle_key(KeyEvent::from(KeyCode::Char('>')));
         assert!(app.panes.sidebar > before);
@@ -2354,7 +2544,7 @@ mod tests {
             app.handle_key(KeyEvent::from(KeyCode::Char('>')));
         }
         assert!(app.panes.sidebar <= 120 - crate::app::min_body(false));
-        assert!(app.repos.shown, "widening must not push it off screen");
+        assert!(app.repos.placement.is_sidebar(), "widening must not push it off screen");
     }
 
     /// Screen column where `label` starts, in whole characters.
@@ -2394,10 +2584,11 @@ mod tests {
 
         assert_eq!(app.state.sidebar_width(), Some(app.panes.sidebar), "kept on release");
 
-        // A narrow window squeezes the pane, but what's saved is what you set.
+        // Shrink it past one pane at a time and nothing is squeezed — but what
+        // was set on a wide window is still what's saved.
         let set = app.panes.sidebar;
         screen(&mut app, 60, 14);
-        assert!(app.panes.sidebar < set);
+        assert_eq!(app.panes.sidebar, set, "a compact body has no sidebar to squeeze");
         assert_eq!(app.state.sidebar_width(), Some(set));
     }
 
@@ -2579,7 +2770,7 @@ mod tests {
 
     /// Whether the cell at (x, y) draws in the faded color.
     fn faded_at(app: &mut App, w: u16, h: u16, x: u16, y: u16) -> bool {
-        app.sync_layout(w);
+        app.sync_layout(w, h);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         term.draw(|f| draw(f, app)).unwrap();
         let buf = term.backend().buffer();
@@ -2897,7 +3088,7 @@ mod tests {
         // bar the bar's colour has to move to the background, or the line
         // punches a hole through it — the selected bar included.
         let mut app = app_on_the_chart();
-        app.sync_layout(120);
+        app.sync_layout(120, 18);
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 18)).unwrap();
         term.draw(|f| draw(f, &mut app)).unwrap();
         let braille = |c: char| ('\u{2801}'..='\u{28FF}').contains(&c);
@@ -3220,14 +3411,44 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_terminal_drops_the_sidebar() {
+    fn a_narrow_terminal_drops_the_sidebar_to_a_screen() {
         let mut app = demo_app();
         let out = screen(&mut app, 80, 14);
         println!("{out}");
 
-        assert!(!out.contains("All repos"), "no room for a third pane");
-        assert!(!app.repos.shown, "so it must not scope the runs list either");
+        assert!(!out.contains("All repos"), "no room for a third pane beside the runs");
+        assert_eq!(app.repos.placement, Placement::Screen, "`p` still reaches it");
         assert!(out.contains("Repository"));
+    }
+
+    #[test]
+    fn a_phone_gets_one_full_screen_pane_at_a_time() {
+        let mut app = demo_app();
+        let out = screen(&mut app, 40, 14);
+        println!("{out}");
+
+        assert!(app.compact, "below {} columns there's no body to split", crate::app::COMPACT_WIDTH);
+        // The list has the whole width, so the run detail is not beside it.
+        let border = out.lines().find(|l| l.starts_with('╭')).unwrap();
+        assert_eq!(border.matches('╭').count(), 1, "one box, the width of the screen");
+        assert_eq!(border.chars().count(), 40);
+        assert!(out.contains("Repository"), "the runs table is the screen");
+        assert!(!out.contains("Detail"), "and the detail pane waits for ⏎");
+        // Two of the header's four rows came back, so the list has more rows.
+        assert!(out.lines().any(|l| l.contains('▌')));
+    }
+
+    #[test]
+    fn a_phone_shows_the_run_and_its_jobs_on_one_screen() {
+        let mut app = demo_app();
+        app.sync_layout(40, 14);
+        app.focus = Focus::Jobs;
+        let out = screen(&mut app, 40, 14);
+        println!("{out}");
+
+        assert!(out.contains("org/api"), "the title names the repo");
+        assert!(out.contains("Jobs"), "the list of jobs is on the same screen");
+        assert!(!out.contains("started"), "the label rows became one dense line");
     }
 
     #[test]
@@ -3255,5 +3476,148 @@ mod tests {
         let l = highlight_log("2026-06-03T09:13:47.0000000Z \x1b[36;1mBUILD_NUMBER=732\x1b[0m");
         assert_eq!(text_of(&l), "BUILD_NUMBER=732");
         assert_eq!(l.spans[0].style.fg, Some(Color::Cyan));
+    }
+
+    #[test]
+    fn the_layout_setting_overrides_the_width() {
+        let narrow = crate::config::Config {
+            layout: crate::config::Layout::Compact,
+            ..Default::default()
+        };
+        let mut app = App::new(&narrow);
+        screen(&mut app, 120, 14);
+        assert!(app.compact, "\"compact\" splits nothing, however wide the window");
+
+        let wide = crate::config::Config {
+            layout: crate::config::Layout::Wide,
+            ..Default::default()
+        };
+        let mut app = App::new(&wide);
+        let out = screen(&mut app, 60, 14);
+        assert!(!app.compact, "\"wide\" splits it however narrow the window is");
+        assert!(out.contains("Detail"), "and the detail pane stays beside the runs");
+
+        // Auto follows the width.
+        let mut app = demo_app();
+        screen(&mut app, crate::app::COMPACT_WIDTH, 14);
+        assert!(!app.compact, "the designed minimum body still fits at this width");
+        screen(&mut app, crate::app::COMPACT_WIDTH - 1, 14);
+        assert!(app.compact, "and one column short of it, it does not");
+    }
+
+    #[test]
+    fn the_key_reference_pages_on_a_phone() {
+        use crossterm::event::{KeyCode, KeyEvent};
+        let mut app = demo_app();
+        app.mode = Mode::Help;
+        let first = screen(&mut app, 40, 14);
+        assert!(first.contains("Panes"), "the reference opens at the top");
+        assert!(!first.contains("General"), "and one screen holds a fraction of it");
+        let (per, total) = (app.help_view, app.help_rows);
+        assert!(per > 1 && total > per, "one screen holds a fraction of the list");
+        assert!(first.contains(&format!("1-{}/{}", per, total)), "the title says how far along you are: {first}");
+
+        // ⏎ walks it, and the last page wraps to the top rather than sitting stuck.
+        let mut out = String::new();
+        let mut pages = 1;
+        while app.help_scroll + per < total {
+            app.handle_key(KeyEvent::from(KeyCode::Enter));
+            out = screen(&mut app, 40, 14);
+            pages += 1;
+            assert!(pages < 40, "paging stopped making progress at {out}");
+        }
+        assert!(pages > 1, "the reference is more than a screenful deep");
+        assert!(out.contains(&format!("-{total}/")), "the tail is shown, not skipped: {out}");
+        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        out = screen(&mut app, 40, 14);
+        assert!(out.contains("Panes  ("), "one more starts over: {out}");
+
+        app.handle_key(KeyEvent::from(KeyCode::Char('k')));
+        assert_eq!(app.help_scroll, 0, "k walks back from the top without a wrap");
+    }
+
+    #[test]
+    fn a_short_window_spends_its_rows_on_the_list() {
+        // Wide enough for the panes side by side, but only nine rows tall: there
+        // the header is a line, not a box, and the list gets the rows back.
+        let mut app = demo_app();
+        let out = screen(&mut app, 120, 9);
+        assert!(!app.compact, "the panes still fit side by side");
+        assert!(out.contains("Detail"), "both panes are drawn");
+        assert!(out.contains("actui @you"), "the brand is still there");
+        assert!(out.contains("Repository"));
+        // Header takes one row instead of four, and six of the nine are pane.
+        assert!(out.lines().next().unwrap().contains("actui"), "the header is row one");
+        assert_eq!(out.lines().filter(|l| l.starts_with('│')).count(), 4);
+    }
+
+    #[test]
+    fn a_second_tap_opens_what_the_first_one_selected() {
+        let mut app = demo_app();
+        app.sync_layout(40, 14);
+        screen(&mut app, 40, 14);
+        app.table_state.select(None);
+        screen(&mut app, 40, 14);
+
+        // The runs table's first row of data, below its column header.
+        let (x, y) = (5, 4);
+        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+        app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), x, y));
+        assert!(app.focus == Focus::Runs, "a tap on a row you weren't on selects it");
+
+        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x, y));
+        app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), x, y));
+        assert!(app.focus == Focus::Jobs, "the same tap again opens it, as ⏎ would");
+    }
+
+    #[test]
+    fn on_a_phone_p_walks_to_the_repos_and_back() {
+        use crossterm::event::{KeyCode, KeyEvent};
+        let mut app = demo_app();
+        app.sync_layout(40, 14);
+        let press = |a: &mut App| a.handle_key(KeyEvent::from(KeyCode::Char('p')));
+
+        // The list starts off screen there, so the first press has to open it.
+        let out = screen(&mut app, 40, 14);
+        assert!(!out.contains("All repos"));
+        press(&mut app);
+        let out = screen(&mut app, 40, 14);
+        assert!(out.contains("All repos"), "the first press opens it: {out}");
+        press(&mut app);
+        let out = screen(&mut app, 40, 14);
+        assert!(out.contains("Repository"), "and again comes back to the runs: {out}");
+    }
+
+    #[test]
+    fn p_reaches_the_repos_list_when_the_sidebar_won_t_fit() {
+        use crossterm::event::{KeyCode, KeyEvent};
+        let mut app = demo_app();
+        app.repos.visible = false;
+        let out = screen(&mut app, 80, 14);
+        assert!(!out.contains("All repos"), "no room for a column beside the runs");
+        app.handle_key(KeyEvent::from(KeyCode::Char('p')));
+        let out = screen(&mut app, 80, 14);
+        assert!(out.contains("All repos"), "so `p` shows it as a screen of its own");
+        app.handle_key(KeyEvent::from(KeyCode::Char('j'))); // onto ★ org/api
+        app.handle_key(KeyEvent::from(KeyCode::Char('l'))); // back to the runs it scopes
+        let out = screen(&mut app, 80, 14);
+        assert!(out.contains("1/1"), "⏎ lands on the runs of the repo picked: {out}");
+    }
+
+    #[test]
+    fn h_and_l_scroll_a_log_sideways() {
+        use crossterm::event::{KeyCode, KeyEvent};
+        use crate::app::LogsView;
+        let mut app = demo_app();
+        app.logs = Some(LogsView::new(
+            "org/api — build".into(),
+            "a line long enough to run off a phone screen
+",
+        ));
+        app.mode = Mode::Logs;
+        app.handle_key(KeyEvent::from(KeyCode::Char('l')));
+        assert!(app.logs.as_ref().unwrap().hscroll > 0, "l scrolls right");
+        app.handle_key(KeyEvent::from(KeyCode::Char('h')));
+        assert_eq!(app.logs.as_ref().unwrap().hscroll, 0, "h scrolls back");
     }
 }

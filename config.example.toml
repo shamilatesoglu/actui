@@ -15,6 +15,12 @@ skip_archived       = true # ignore archived repos
 # Match the colors of the terminal actui opens in, including theme changes.
 theme = "auto"         # or "dark" / "light" for a fixed palette
 
+# Pane arrangement. "auto" draws one screen at a time — the runs list, then the
+# run and its jobs, then the log — below 72 columns, which is what a phone or a
+# narrow split window needs; wider than that it keeps the panes beside each
+# other. "wide" always splits, "compact" never does.
+layout = "auto"
+
 # Repos sidebar: on by default, `p` toggles it, and a narrow terminal drops it.
 # Drag any pane's border (or press `<` / `>` for the sidebar) to resize; drag a
 # column header's edge to size that column. Widths live in state.toml; `=` puts

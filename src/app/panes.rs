@@ -26,6 +26,11 @@ pub const MIN_RUNS: u16 = 42;
 /// Runs plus detail — below this there's no room for a sidebar at all.
 pub const MIN_BODY_WIDTH: u16 = MIN_RUNS + MIN_DETAIL;
 
+/// The narrowest terminal that can hold the body side by side, borders
+/// included. Below it `App::compact` takes over and draws one pane at a time:
+/// a 40-column phone screen showing a list 12 columns wide helps nobody.
+pub const COMPACT_WIDTH: u16 = MIN_BODY_WIDTH + 4;
+
 /// What the panes beside the sidebar need at their narrowest. The sidebar earns
 /// its place when the terminal can hold this much besides it.
 pub fn min_body(steps_shown: bool) -> u16 {

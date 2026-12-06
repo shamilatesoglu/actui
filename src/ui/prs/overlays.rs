@@ -2,6 +2,7 @@
 
 use super::conversation::{thread_lines, thread_place};
 use super::*;
+use crate::ui::overlays::overlay_area;
 use crate::app::{Compose, ThreadPopup};
 use crate::pulls::model::{blocked_reason, PrDetail, PrRef, ReviewEvent};
 
@@ -12,7 +13,7 @@ pub(in crate::ui) fn draw_merge_dialog(f: &mut Frame, app: &mut App) {
     }
     let Some(view) = app.prs.open.as_ref() else { return };
     let (Some(dialog), Loadable::Ready(detail)) = (&view.merge_dialog, &view.detail) else { return };
-    let inner = popup(f, centered(60, 50, f.area()), &format!("Merge {}", view.pr.label()), accent());
+    let inner = popup(f, overlay_area(f, app.compact, 60, 50), &format!("Merge {}", view.pr.label()), accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
 
     let mut lines = Vec::new();
@@ -49,7 +50,7 @@ pub(in crate::ui) fn draw_compose(f: &mut Frame, app: &mut App) {
     let Some(view) = app.prs.open.as_mut() else { return };
     let Some(Compose { target, editor }) = view.compose.as_mut() else { return };
     let title = target.title(&view.pr);
-    let inner = popup(f, centered(70, 50, f.area()), &title, accent());
+    let inner = popup(f, overlay_area(f, app.compact, 70, 50), &title, accent());
     let [text_area, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     editor.set_style(Style::default().fg(text()).bg(popup_bg()));
     editor.set_cursor_line_style(Style::default());
@@ -67,6 +68,7 @@ pub(in crate::ui) fn draw_review_popup(f: &mut Frame, app: &mut App) {
     if !app.shows_prs() {
         return;
     }
+    let compact = app.compact;
     let PrsState { open, drafts, .. } = &mut app.prs;
     let Some(view) = open.as_mut() else { return };
     let review = drafts.get(&view.pr).filter(|d| !d.is_empty());
@@ -75,19 +77,19 @@ pub(in crate::ui) fn draw_review_popup(f: &mut Frame, app: &mut App) {
         _ => None,
     };
     match &mut view.review_popup {
-        Some(ReviewPopup::Thread(thread)) => draw_thread_popup(f, thread, detail, review),
-        Some(ReviewPopup::Pending { sel }) => draw_pending_panel(f, *sel, &view.pr, detail, review),
-        Some(ReviewPopup::Verdict { sel }) => draw_verdict_picker(f, *sel, &view.pr, detail, review),
+        Some(ReviewPopup::Thread(thread)) => draw_thread_popup(f, thread, detail, review, compact),
+        Some(ReviewPopup::Pending { sel }) => draw_pending_panel(f, *sel, &view.pr, detail, review, compact),
+        Some(ReviewPopup::Verdict { sel }) => draw_verdict_picker(f, *sel, &view.pr, detail, review, compact),
         None => {}
     }
 }
 
-fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&PrDetail>, review: Option<&PendingReview>) {
+fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&PrDetail>, review: Option<&PendingReview>, compact: bool) {
     let count = thread.thread_ids.len();
     let shown = thread.thread_ids.get(thread.sel);
     let found = detail.zip(shown).and_then(|(d, id)| d.threads.iter().find(|t| &t.id == id));
     let title = if count > 1 { format!("Review thread {} of {count}", thread.sel + 1) } else { "Review thread".to_string() };
-    let inner = popup(f, centered(70, 60, f.area()), &title, accent());
+    let inner = popup(f, overlay_area(f, compact, 70, 60), &title, accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
 
     let mut lines = Vec::new();
@@ -112,8 +114,8 @@ fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&Pr
     hint(f, &format!("j/k scroll{next} · r reply · {resolve} · Esc close"), hint_area);
 }
 
-fn draw_pending_panel(f: &mut Frame, sel: usize, pr: &PrRef, detail: Option<&PrDetail>, review: Option<&PendingReview>) {
-    let inner = popup(f, centered(70, 50, f.area()), &format!("Pending review of {}", pr.label()), accent());
+fn draw_pending_panel(f: &mut Frame, sel: usize, pr: &PrRef, detail: Option<&PrDetail>, review: Option<&PendingReview>, compact: bool) {
+    let inner = popup(f, overlay_area(f, compact, 70, 50), &format!("Pending review of {}", pr.label()), accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     let Some(review) = review else {
         let text = "No comments yet. In a diff, c comments on a line and Ctrl+S adds it here.";
@@ -159,8 +161,9 @@ fn draw_verdict_picker(
     pr: &PrRef,
     detail: Option<&PrDetail>,
     review: Option<&PendingReview>,
+    compact: bool,
 ) {
-    let inner = popup(f, centered(50, 40, f.area()), &format!("Review {}", pr.label()), accent());
+    let inner = popup(f, overlay_area(f, compact, 50, 40), &format!("Review {}", pr.label()), accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     let mut lines: Vec<Line> = ReviewEvent::ALL
         .iter()

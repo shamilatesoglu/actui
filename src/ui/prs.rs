@@ -17,7 +17,7 @@ use crate::pulls::model::{
 use conversation::{conversation, draw_conversation};
 use diff::draw_files;
 use overview::draw_overview;
-pub(super) use help::pr_help;
+pub(super) use help::pr_sections;
 pub(super) use overlays::{draw_compose, draw_merge_dialog, draw_review_popup};
 use ratatui::buffer::Buffer;
 use ratatui::widgets::Widget;
@@ -59,6 +59,7 @@ pub(super) fn draw_open_pr(f: &mut Frame, app: &mut App, area: Rect) {
     // The list is hidden, so its rows take no clicks.
     app.hit.prs_pane = Rect::default();
     let spin = SPINNER[app.spinner];
+    let compact = app.compact;
     let PrsState { open, drafts, .. } = &mut app.prs;
     let Some(view) = open.as_mut() else { return };
     let review = drafts.get(&view.pr).filter(|d| !d.is_empty());
@@ -88,7 +89,7 @@ pub(super) fn draw_open_pr(f: &mut Frame, app: &mut App, area: Rect) {
 
     // The files come from their own read, so the tab shows without the detail.
     if view.tab == PrTab::Files {
-        draw_files(f, view, body, spin, review.map_or(&[], |r| &r.comments));
+        draw_files(f, view, body, spin, review.map_or(&[], |r| &r.comments), compact);
         view.detail = detail;
         return;
     }

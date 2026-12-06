@@ -46,6 +46,28 @@ pub struct RepoRow {
     pub last: Option<DateTime<Utc>>,
 }
 
+/// Where the repos list is on screen. It is the gate on scoping: a list you
+/// can't see must not filter the runs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Placement {
+    /// Off screen, because `sidebar = false` or because `p` hid it.
+    Hidden,
+    /// A resizable column beside the runs.
+    Sidebar,
+    /// Its own full screen, on a terminal with no room for a column beside one.
+    Screen,
+}
+
+impl Placement {
+    pub fn on_screen(self) -> bool {
+        self != Placement::Hidden
+    }
+
+    pub fn is_sidebar(self) -> bool {
+        self == Placement::Sidebar
+    }
+}
+
 pub struct ReposPane {
     /// What the user asked for (config `sidebar`, toggled with `p`).
     pub visible: bool,
@@ -56,9 +78,9 @@ pub struct ReposPane {
     pub step: usize,
     /// Sub-counter, so the marquee moves slower than the 120ms UI tick.
     ticks: u8,
-    /// Whether it actually made it on screen — a narrow terminal drops it, and
-    /// a pane you can't see must not filter the runs list. Set while drawing.
-    pub shown: bool,
+    /// Whether it is a column, a screen, or off. Set by `App::sync_layout`, so
+    /// what scopes the runs follows where the list actually landed.
+    pub placement: Placement,
     /// What orders the rows below the pinned repos.
     pub sort: Sort,
     pub rows: Vec<RepoRow>,
@@ -79,7 +101,7 @@ impl ReposPane {
             sliding: false,
             step: 0,
             ticks: 0,
-            shown: false,
+            placement: Placement::Hidden,
             rows: Vec::new(),
             state,
             pinned: cfg.pinned.clone(),
@@ -91,7 +113,7 @@ impl ReposPane {
     /// only while a name is actually mid-slide, so an idle sidebar costs
     /// nothing.
     pub fn tick(&mut self) -> bool {
-        if !self.shown || !self.sliding {
+        if !self.placement.on_screen() || !self.sliding {
             self.ticks = 0;
             return false;
         }
@@ -129,7 +151,10 @@ impl ReposPane {
 
     /// The repo the runs list is limited to, if any.
     pub fn scope(&self) -> Option<&str> {
-        self.shown.then(|| self.selected_repo()).flatten()
+        self.placement
+            .on_screen()
+            .then(|| self.selected_repo())
+            .flatten()
     }
 
     pub fn in_scope(&self, repo: &str) -> bool {

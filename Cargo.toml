@@ -29,9 +29,16 @@ dirs = "5"
 toml = "0.8"
 serde_yaml = "0.9"
 base64 = "0.22"
-notify-rust = "4"
+notify-rust = { version = "4", optional = true }
 terminal-colorsaurus = "1"
 tui-textarea = "0.7"
+
+[features]
+default = ["notify"]
+## OS desktop notification when a run finishes. The terminal bell (`bell`) is
+## separate and always built in. Turn this off to keep notification libraries
+## out of the binary: `cargo install actui --no-default-features`.
+notify = ["dep:notify-rust"]
 
 [profile.release]
 lto = "thin"
