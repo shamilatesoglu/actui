@@ -64,13 +64,8 @@ pub enum Filter {
 }
 
 impl Filter {
-    pub const ALL: [Filter; 5] = [
-        Filter::All,
-        Filter::Running,
-        Filter::Queued,
-        Filter::Failed,
-        Filter::Success,
-    ];
+    pub const ALL: [Filter; 5] =
+        [Filter::All, Filter::Running, Filter::Queued, Filter::Failed, Filter::Success];
     pub fn label(&self) -> &'static str {
         match self {
             Filter::All => "All",
@@ -207,7 +202,11 @@ pub struct App {
     pub search: String,
     pub mode: Mode,
     pub focus: Focus,
+    /// The config file's warnings, then the latest sweep's per-repo errors.
     pub errors: Vec<String>,
+    /// One line per warning from loading the config file. A sweep resets `errors` to
+    /// these, so they stay listed for the whole session.
+    config_warnings: Vec<String>,
 
     /// The repos sidebar, and the repo scope it puts on the runs list.
     pub repos: ReposPane,
@@ -320,6 +319,7 @@ pub struct App {
 impl App {
     pub fn new(cfg: &Config) -> Self {
         let state = State::load();
+        let config_warnings: Vec<String> = cfg.warnings.iter().map(ToString::to_string).collect();
         Self {
             user: String::new(),
             runs: Vec::new(),
@@ -330,7 +330,8 @@ impl App {
             search: String::new(),
             mode: Mode::Normal,
             focus: Focus::Runs,
-            errors: Vec::new(),
+            errors: config_warnings.clone(),
+            config_warnings,
             repos: ReposPane::new(cfg),
             compact: false,
             panes: Panes::new(&state),
@@ -438,15 +439,13 @@ impl App {
                 Some(at) => by_repo[at].1.push((run.id, run.head_sha.clone())),
                 // A repo past the cap waits for the next pass rather than
                 // widening this one's burst.
-                None if by_repo.len() < MAX_TAG_REPOS => by_repo.push((
-                    run.repository.full_name.clone(),
-                    vec![(run.id, run.head_sha.clone())],
-                )),
+                None if by_repo.len() < MAX_TAG_REPOS => {
+                    by_repo.push((run.repository.full_name.clone(), vec![(run.id, run.head_sha.clone())]))
+                }
                 None => {}
             }
         }
-        self.pending
-            .extend(by_repo.into_iter().map(|(repo, runs)| Command::FetchTags { repo, runs }));
+        self.pending.extend(by_repo.into_iter().map(|(repo, runs)| Command::FetchTags { repo, runs }));
     }
 
     /// True while what a run produced is still an open question. A published
@@ -493,7 +492,7 @@ impl App {
                 self.resort_repos = true;
                 self.repos_done = 0;
                 self.loading = true;
-                self.errors.clear(); // errors reflect the latest sweep only
+                self.errors.clone_from(&self.config_warnings); // this sweep's errors follow the config's
             }
             DataMsg::Runs { repo, runs } => {
                 self.repos_done += 1;
@@ -549,7 +548,10 @@ impl App {
                 if self.pending_open_log_id == Some(job_id) {
                     self.pending_open_log_id = None;
                     let mut lv = LogsView::new(title, &text);
-                    let failed = self.selected_job().is_some_and(|j| j.id == job_id && matches!(j.conclusion.as_deref(), Some("failure") | Some("timed_out")));
+                    let failed = self.selected_job().is_some_and(|j| {
+                        j.id == job_id
+                            && matches!(j.conclusion.as_deref(), Some("failure") | Some("timed_out"))
+                    });
                     if failed {
                         lv.preview_only = true;
                     }
@@ -601,8 +603,7 @@ impl App {
                 for (run_id, tag) in found {
                     // A finished run can't tag or publish anything more, so its
                     // answer is final; from a run still going it isn't.
-                    let settled =
-                        self.runs.iter().find(|r| r.id == run_id).is_some_and(|r| !r.is_active());
+                    let settled = self.runs.iter().find(|r| r.id == run_id).is_some_and(|r| !r.is_active());
                     self.tags.insert(run_id, TagLookup { tag, settled });
                 }
             }
@@ -644,10 +645,8 @@ impl App {
                 if rp.repo != repo {
                     return;
                 }
-                let mut items: Vec<RefItem> = branches
-                    .into_iter()
-                    .map(|name| RefItem { name, kind: RefKind::Branch })
-                    .collect();
+                let mut items: Vec<RefItem> =
+                    branches.into_iter().map(|name| RefItem { name, kind: RefKind::Branch }).collect();
                 items.extend(tags.into_iter().map(|name| RefItem { name, kind: RefKind::Tag }));
                 rp.items = items;
                 rp.loaded = true;
@@ -778,21 +777,10 @@ impl App {
         let mut finished: Vec<(String, RunState)> = Vec::new();
         for r in &self.runs {
             let now = r.state();
-            let was_active = matches!(
-                self.run_states.get(&r.id),
-                Some(RunState::Running | RunState::Queued)
-            );
-            let terminal = matches!(
-                now,
-                RunState::Success | RunState::Failure | RunState::Cancelled
-            );
+            let was_active = matches!(self.run_states.get(&r.id), Some(RunState::Running | RunState::Queued));
+            let terminal = matches!(now, RunState::Success | RunState::Failure | RunState::Cancelled);
             if was_active && terminal {
-                let label = format!(
-                    "{} · {} #{}",
-                    r.repository.full_name,
-                    r.workflow_name(),
-                    r.run_number
-                );
+                let label = format!("{} · {} #{}", r.repository.full_name, r.workflow_name(), r.run_number);
                 finished.push((label, now));
             }
         }
@@ -996,10 +984,7 @@ impl App {
     /// returns `304` for a run we've already loaded — without it the list would
     /// be stuck empty on re-selection.
     fn sync_jobs_for_selection(&mut self) {
-        let Some((run_id, repo)) = self
-            .selected_run()
-            .map(|r| (r.id, r.repository.full_name.clone()))
-        else {
+        let Some((run_id, repo)) = self.selected_run().map(|r| (r.id, r.repository.full_name.clone())) else {
             self.jobs.clear();
             self.jobs_run_id = None;
             return;
@@ -1060,9 +1045,8 @@ impl App {
         // the sidebar needs to earn its place — at its narrowest, since the
         // clamp below will squeeze it to fit.
         let steps = self.steps_pane_open();
-        let sidebar = !self.compact
-            && self.repos.visible
-            && term_width >= self.panes.sidebar + min_body(steps);
+        let sidebar =
+            !self.compact && self.repos.visible && term_width >= self.panes.sidebar + min_body(steps);
         if !self.compact {
             self.panes.clamp(term_width, sidebar, steps);
         }
@@ -1177,11 +1161,7 @@ impl App {
             dirty = true;
         }
         // Fire the debounced deeper read once the scope has settled.
-        if self
-            .runs_fetch_due
-            .as_ref()
-            .is_some_and(|(at, _)| at.elapsed() >= SCOPE_FETCH_DEBOUNCE)
-        {
+        if self.runs_fetch_due.as_ref().is_some_and(|(at, _)| at.elapsed() >= SCOPE_FETCH_DEBOUNCE) {
             if let Some((_, repo)) = self.runs_fetch_due.take() {
                 self.set_status(format!("Reading more of {repo}…"), false);
                 self.pending.push(Command::FetchRuns { repo });
@@ -1189,11 +1169,7 @@ impl App {
             }
         }
         // Fire the debounced jobs fetch once the selection has settled.
-        if self
-            .jobs_fetch_due
-            .as_ref()
-            .is_some_and(|(at, _, _)| at.elapsed() >= JOBS_FETCH_DEBOUNCE)
-        {
+        if self.jobs_fetch_due.as_ref().is_some_and(|(at, _, _)| at.elapsed() >= JOBS_FETCH_DEBOUNCE) {
             self.flush_jobs_fetch();
         }
 
@@ -1297,22 +1273,16 @@ impl App {
 
     fn queue_selected_jobs(&mut self) {
         if let Some(run) = self.selected_run() {
-            self.pending.push(Command::FetchJobs {
-                repo: run.repository.full_name.clone(),
-                run_id: run.id,
-            });
+            self.pending.push(Command::FetchJobs { repo: run.repository.full_name.clone(), run_id: run.id });
         }
     }
 
     /// Steps of the job the step-view is pinned to (read live from `jobs`).
     pub fn steps_view_steps(&self) -> &[Step] {
         match &self.steps_view {
-            Some(sv) => self
-                .jobs
-                .iter()
-                .find(|j| j.id == sv.job_id)
-                .map(|j| j.steps.as_slice())
-                .unwrap_or(&[]),
+            Some(sv) => {
+                self.jobs.iter().find(|j| j.id == sv.job_id).map(|j| j.steps.as_slice()).unwrap_or(&[])
+            }
             None => &[],
         }
     }
@@ -1375,7 +1345,10 @@ mod tests {
     use super::*;
 
     fn run_in(repo: &str, id: u64) -> Run {
-        Run { repository: crate::github::RunRepo { full_name: repo.into() }, ..run_with(id, "completed", Some("success")) }
+        Run {
+            repository: crate::github::RunRepo { full_name: repo.into() },
+            ..run_with(id, "completed", Some("success"))
+        }
     }
 
     fn run_with(id: u64, status: &str, conclusion: Option<&str>) -> Run {
@@ -1411,9 +1384,7 @@ mod tests {
         app.runs = vec![run_with(1, "completed", Some("success"))];
         app.detect_run_completions();
         assert!(
-            app.pending
-                .iter()
-                .any(|c| matches!(c, Command::Notify { failed: false, .. })),
+            app.pending.iter().any(|c| matches!(c, Command::Notify { failed: false, .. })),
             "expected a success notification"
         );
 
@@ -1500,16 +1471,30 @@ mod tests {
     }
 
     #[test]
+    fn config_warnings_outlast_each_sweep() {
+        let unknown = crate::config::Warning::UnknownKey {
+            key: "concurreny".into(),
+            suggestion: Some("concurrency".into()),
+        };
+        let cfg = Config { warnings: vec![unknown.clone()], ..Config::default() };
+        let mut app = App::new(&cfg);
+        assert_eq!(app.errors, [unknown.to_string()]);
+
+        app.apply(DataMsg::Repos(vec!["org/api".into()]));
+        app.apply(DataMsg::RepoError { repo: "org/api".into(), err: "404".into() });
+        assert_eq!(app.errors, [unknown.to_string(), "org/api: 404".to_string()]);
+
+        // The next sweep drops the last one's errors, not the config's.
+        app.apply(DataMsg::Repos(vec!["org/api".into()]));
+        assert_eq!(app.errors, [unknown.to_string()]);
+    }
+
+    #[test]
     fn pinned_repos_lead_and_the_rest_are_alphabetical() {
         let cfg = Config { pinned: vec!["org/zeta".into()], ..Config::default() };
         let mut app = App::new(&cfg);
         app.state = State::default(); // ignore this machine's history
-        app.repos.set_known(vec![
-            "org/web".into(),
-            "org/Api".into(),
-            "org/zeta".into(),
-            "org/infra".into(),
-        ]);
+        app.repos.set_known(vec!["org/web".into(), "org/Api".into(), "org/zeta".into(), "org/infra".into()]);
         // Using a repo must not move it: the order is the same either way.
         app.state.record("org/web");
         app.recompute_view();
@@ -1615,11 +1600,7 @@ mod tests {
         // A re-run puts a fresh job at the head of the list.
         app.apply(DataMsg::Jobs {
             run_id: 1,
-            jobs: vec![
-                job_full(12, "lint", None),
-                job_full(10, "build", None),
-                job_full(11, "test", None),
-            ],
+            jobs: vec![job_full(12, "lint", None), job_full(10, "build", None), job_full(11, "test", None)],
         });
         assert_eq!(app.selected_job().unwrap().name, "test", "still on the same job");
 
@@ -1683,7 +1664,7 @@ mod tests {
     fn recompute_view_preserves_selection_by_run_id() {
         let mut app = App::new(&Config::default());
         app.runs = vec![
-            run_with(1, "in_progress", None),         // Running
+            run_with(1, "in_progress", None),          // Running
             run_with(2, "completed", Some("success")), // Success
             run_with(3, "completed", Some("failure")), // Failure
         ];
@@ -1724,10 +1705,7 @@ mod tests {
             "the refetch is debounced, not immediate"
         );
         hit.flush_jobs_fetch();
-        assert!(hit
-            .pending
-            .iter()
-            .any(|c| matches!(c, Command::FetchJobs { run_id: 1, .. })));
+        assert!(hit.pending.iter().any(|c| matches!(c, Command::FetchJobs { run_id: 1, .. })));
 
         // Miss: an uncached run clears the list but still queues a refetch.
         let mut miss = App::new(&Config::default());
@@ -1737,10 +1715,7 @@ mod tests {
         assert_eq!(miss.jobs_state.selected(), None);
         assert_eq!(miss.jobs_run_id, None);
         miss.flush_jobs_fetch();
-        assert!(miss
-            .pending
-            .iter()
-            .any(|c| matches!(c, Command::FetchJobs { run_id: 2, .. })));
+        assert!(miss.pending.iter().any(|c| matches!(c, Command::FetchJobs { run_id: 2, .. })));
 
         // The flush consumes the pending fetch: a second flush is a no-op.
         let before = miss.pending.len();
@@ -1849,9 +1824,7 @@ mod tests {
     fn release_lookups_batch_per_repo_and_cap_the_burst() {
         let mut app = App::new(&Config::default());
         // Two runs in each of ten repos — more repos than one pass will take.
-        app.runs = (0..20)
-            .map(|i| run_in(&format!("org/repo-{:02}", i / 2), i))
-            .collect();
+        app.runs = (0..20).map(|i| run_in(&format!("org/repo-{:02}", i / 2), i)).collect();
         app.recompute_view();
         app.pending.clear();
         app.queue_tag_lookups();
@@ -1901,10 +1874,7 @@ mod tests {
         app.jobs_cache.insert(2, vec![job(2)]);
         app.jobs_cache.insert(3, vec![job(3)]);
         // Only runs 1 and 3 survive the latest sweep.
-        app.runs = vec![
-            run_with(1, "completed", Some("success")),
-            run_with(3, "in_progress", None),
-        ];
+        app.runs = vec![run_with(1, "completed", Some("success")), run_with(3, "in_progress", None)];
         app.finish_refresh();
         assert!(app.jobs_cache.contains_key(&1));
         assert!(!app.jobs_cache.contains_key(&2)); // dropped: no longer in runs
@@ -1993,10 +1963,22 @@ mod tests {
         let mut app = App::new(&Config::default());
         app.dispatch = Some(loaded_dispatch(
             vec![
-                dispatch_field("required_field", true, FieldKind::Text { value: "val".into(), numeric: false }),
-                dispatch_field("optional_empty", false, FieldKind::Text { value: String::new(), numeric: false }),
+                dispatch_field(
+                    "required_field",
+                    true,
+                    FieldKind::Text { value: "val".into(), numeric: false },
+                ),
+                dispatch_field(
+                    "optional_empty",
+                    false,
+                    FieldKind::Text { value: String::new(), numeric: false },
+                ),
                 dispatch_field("flag", false, FieldKind::Bool(true)),
-                dispatch_field("env", false, FieldKind::Choice { options: vec!["dev".into(), "prod".into()], idx: 1 }),
+                dispatch_field(
+                    "env",
+                    false,
+                    FieldKind::Choice { options: vec!["dev".into(), "prod".into()], idx: 1 },
+                ),
             ],
             "main",
         ));
@@ -2006,7 +1988,9 @@ mod tests {
             .pending
             .iter()
             .find_map(|c| match c {
-                Command::Dispatch { workflow_id: 42, inputs, git_ref, .. } if git_ref == "main" => Some(inputs.clone()),
+                Command::Dispatch { workflow_id: 42, inputs, git_ref, .. } if git_ref == "main" => {
+                    Some(inputs.clone())
+                }
                 _ => None,
             })
             .expect("a Dispatch command should be queued");

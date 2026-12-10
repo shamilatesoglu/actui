@@ -33,21 +33,51 @@ impl DetailRequest {
 /// A change to a PR.
 #[derive(Clone, Debug)]
 pub enum PrAction {
-    Comment { body: String },
-    SetDraft { node_id: String, draft: bool },
-    UpdateBranch { head_oid: String },
-    RerunFailed { run_ids: Vec<u64> },
+    Comment {
+        body: String,
+    },
+    SetDraft {
+        node_id: String,
+        draft: bool,
+    },
+    UpdateBranch {
+        head_oid: String,
+    },
+    RerunFailed {
+        run_ids: Vec<u64>,
+    },
     /// Merges the PR, then deletes the named branch if one is given. The two
     /// are answered apart, so a failed deletion doesn't hide the merge.
-    Merge { method: MergeMethod, head_oid: String, delete_branch: Option<String> },
-    Enqueue { node_id: String, head_oid: String },
-    Dequeue { node_id: String },
+    Merge {
+        method: MergeMethod,
+        head_oid: String,
+        delete_branch: Option<String>,
+    },
+    Enqueue {
+        node_id: String,
+        head_oid: String,
+    },
+    Dequeue {
+        node_id: String,
+    },
     /// Posts one line comment on its own, outside any review.
-    LineComment { head_oid: String, comment: DraftComment },
+    LineComment {
+        head_oid: String,
+        comment: DraftComment,
+    },
     /// Answers a review thread at once; `comment_id` is the thread's first comment.
-    Reply { comment_id: u64, body: String },
-    SubmitReview { node_id: String, submission: ReviewSubmission },
-    ResolveThread { thread_id: String, resolved: bool },
+    Reply {
+        comment_id: u64,
+        body: String,
+    },
+    SubmitReview {
+        node_id: String,
+        submission: ReviewSubmission,
+    },
+    ResolveThread {
+        thread_id: String,
+        resolved: bool,
+    },
 }
 
 /// Which change an answer is about.

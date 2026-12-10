@@ -50,8 +50,7 @@ impl App {
                 }
             }
             Mode::Help
-                if self.compact
-                    && matches!(key.code, KeyCode::Char('k') | KeyCode::Up | KeyCode::PageUp) =>
+                if self.compact && matches!(key.code, KeyCode::Char('k') | KeyCode::Up | KeyCode::PageUp) =>
             {
                 self.help_scroll = self.help_scroll.saturating_sub(self.help_view);
             }
@@ -521,8 +520,7 @@ impl App {
             }
             Focus::Jobs => {
                 if !self.jobs.is_empty() {
-                    self.jobs_state
-                        .select(Some(if top { 0 } else { self.jobs.len() - 1 }));
+                    self.jobs_state.select(Some(if top { 0 } else { self.jobs.len() - 1 }));
                 }
             }
         }
@@ -764,11 +762,7 @@ impl App {
     fn save_current_logs(&mut self) {
         let Some(lv) = &self.logs else { return };
         let content = lv.lines.join("\n");
-        let safe: String = lv
-            .title
-            .chars()
-            .map(|c| if c.is_alphanumeric() { c } else { '_' })
-            .collect();
+        let safe: String = lv.title.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
         let name = format!("{}.log", safe.trim_matches('_'));
         self.pending.push(Command::SaveLogs { name, content });
     }
@@ -794,8 +788,7 @@ impl App {
                     } else {
                         let (repo, artifact_id, name) = (av.repo.clone(), a.id, a.name.clone());
                         self.set_status(format!("Downloading {name}…"), false);
-                        self.pending
-                            .push(Command::DownloadArtifact { repo, artifact_id, name });
+                        self.pending.push(Command::DownloadArtifact { repo, artifact_id, name });
                     }
                 }
             }
@@ -977,7 +970,8 @@ impl App {
     /// Quits, or asks first when a review is unsent. Asked again while the
     /// question is up, it quits.
     fn quit(&mut self) {
-        let asked = self.mode == Mode::Confirm && matches!(self.pending_action, Some(PendingAction::Quit { .. }));
+        let asked =
+            self.mode == Mode::Confirm && matches!(self.pending_action, Some(PendingAction::Quit { .. }));
         if !self.prs.has_unsent() || asked {
             self.should_quit = true;
             return;
@@ -1085,9 +1079,8 @@ impl App {
 
     fn open_logs(&mut self) {
         self.flush_jobs_fetch();
-        let Some((job_id, job_name, running)) = self
-            .selected_job()
-            .map(|j| (j.id, j.name.clone(), j.is_running()))
+        let Some((job_id, job_name, running)) =
+            self.selected_job().map(|j| (j.id, j.name.clone(), j.is_running()))
         else {
             self.set_status("No job selected (jobs still loading?)", true);
             return;
@@ -1109,7 +1102,9 @@ impl App {
             // Serve cached logs instantly; completed-job logs never change.
             if let Some(text) = self.logs_cache.get(&job_id) {
                 let mut lv = LogsView::new(title, text);
-                let failed = self.selected_job().is_some_and(|j| matches!(j.conclusion.as_deref(), Some("failure") | Some("timed_out")));
+                let failed = self
+                    .selected_job()
+                    .is_some_and(|j| matches!(j.conclusion.as_deref(), Some("failure") | Some("timed_out")));
                 if failed {
                     lv.preview_only = true;
                     lv.recompute_visible();
@@ -1277,10 +1272,7 @@ impl App {
         self.pending.push(Command::ReviewDeployments { repo, run_id, env_ids, approve, comment });
         self.approval = None;
         self.mode = Mode::Normal;
-        self.set_status(
-            if approve { "Approving deployment…" } else { "Rejecting deployment…" },
-            false,
-        );
+        self.set_status(if approve { "Approving deployment…" } else { "Rejecting deployment…" }, false);
     }
 
     /// Open the branch/tag picker for the dispatch ref field.
@@ -1316,10 +1308,8 @@ impl App {
                 }
             }
             KeyCode::Enter => {
-                let picked = self
-                    .ref_picker
-                    .as_ref()
-                    .and_then(|rp| rp.selected_ref().map(|r| r.name.clone()));
+                let picked =
+                    self.ref_picker.as_ref().and_then(|rp| rp.selected_ref().map(|r| r.name.clone()));
                 self.ref_picker = None;
                 self.mode = Mode::Dispatch;
                 if let Some(name) = picked {
@@ -1449,8 +1439,7 @@ impl App {
     fn jump_to_annotation_log(&mut self) {
         let Some(av) = &self.annotations else { return };
         let Some(item) = av.selected() else { return };
-        let (job_id, job_name, search) =
-            (item.job_id, item.job_name.clone(), item.summary().to_string());
+        let (job_id, job_name, search) = (item.job_id, item.job_name.clone(), item.summary().to_string());
         let repo = av.repo.clone();
         self.annotations = None;
         self.open_logs_with_search(repo, job_id, job_name, search);
@@ -1459,13 +1448,7 @@ impl App {
     /// Show a completed job's logs with an initial in-log search applied. Serves
     /// the cache instantly when present, else fetches (the pending search is
     /// applied when the text arrives).
-    fn open_logs_with_search(
-        &mut self,
-        repo: String,
-        job_id: u64,
-        job_name: String,
-        search: String,
-    ) {
+    fn open_logs_with_search(&mut self, repo: String, job_id: u64, job_name: String, search: String) {
         let title = format!("{repo} — {job_name}");
         if let Some(text) = self.logs_cache.get(&job_id) {
             let mut lv = LogsView::new(title, text);
@@ -1485,8 +1468,7 @@ impl App {
 
     /// Open the github.com page for the selected annotation's job (else the run).
     fn open_annotation_in_browser(&mut self) {
-        let Some(job_id) = self.annotations.as_ref().and_then(|a| a.selected()).map(|i| i.job_id)
-        else {
+        let Some(job_id) = self.annotations.as_ref().and_then(|a| a.selected()).map(|i| i.job_id) else {
             return;
         };
         let run_url = self.selected_run().map(|r| r.html_url.clone());
@@ -1541,10 +1523,7 @@ impl App {
             return Some((repo.to_string(), git_ref));
         }
         let run = self.selected_run()?;
-        Some((
-            run.repository.full_name.clone(),
-            run.head_branch.clone().unwrap_or_else(|| "main".into()),
-        ))
+        Some((run.repository.full_name.clone(), run.head_branch.clone().unwrap_or_else(|| "main".into())))
     }
 
     /// The branch of a repo's most recent run, if we have seen one.
@@ -1711,12 +1690,8 @@ impl App {
             }
             // The chart runs left to right, so the horizontal keys walk it - and
             // so do the list keys this app trains your hands on.
-            KeyCode::Char('l') | KeyCode::Char('j') | KeyCode::Right | KeyCode::Down => {
-                self.timing_move(1)
-            }
-            KeyCode::Char('h') | KeyCode::Char('k') | KeyCode::Left | KeyCode::Up => {
-                self.timing_move(-1)
-            }
+            KeyCode::Char('l') | KeyCode::Char('j') | KeyCode::Right | KeyCode::Down => self.timing_move(1),
+            KeyCode::Char('h') | KeyCode::Char('k') | KeyCode::Left | KeyCode::Up => self.timing_move(-1),
             KeyCode::PageDown => self.timing_move(PAGE),
             KeyCode::PageUp => self.timing_move(-PAGE),
             KeyCode::Char('g') | KeyCode::Home => self.timing_jump(true),
@@ -1768,10 +1743,7 @@ impl App {
         };
         let (id, number) = (p.run_id, p.number);
         if !self.runs.iter().any(|r| r.id == id) {
-            self.set_status(
-                format!("Run #{number} isn't in the loaded list - o opens it on GitHub"),
-                true,
-            );
+            self.set_status(format!("Run #{number} isn't in the loaded list - o opens it on GitHub"), true);
             return;
         }
         self.close_timing();
@@ -1824,8 +1796,7 @@ impl App {
         }
         // Required text fields must be filled.
         if let Some(missing) = d.fields.iter().find(|f| {
-            f.required
-                && matches!(&f.kind, FieldKind::Text { value, .. } if value.trim().is_empty())
+            f.required && matches!(&f.kind, FieldKind::Text { value, .. } if value.trim().is_empty())
         }) {
             self.set_status(format!("Input '{}' is required", missing.name), true);
             return;
@@ -1854,13 +1825,7 @@ impl App {
             .unwrap_or_else(|| "workflow".to_string());
         // Show the run immediately as active, before GitHub registers it.
         let placeholder_id = self.push_dispatch_placeholder(&repo, workflow_id, &workflow_name, &git_ref);
-        self.pending.push(Command::Dispatch {
-            repo,
-            workflow_id,
-            git_ref,
-            inputs,
-            placeholder_id,
-        });
+        self.pending.push(Command::Dispatch { repo, workflow_id, git_ref, inputs, placeholder_id });
         self.dispatch = None;
         self.mode = Mode::Normal;
         self.set_status("Dispatching workflow…", false);

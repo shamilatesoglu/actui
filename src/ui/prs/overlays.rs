@@ -13,7 +13,8 @@ pub(in crate::ui) fn draw_merge_dialog(f: &mut Frame, app: &mut App) {
     }
     let Some(view) = app.prs.open.as_ref() else { return };
     let (Some(dialog), Loadable::Ready(detail)) = (&view.merge_dialog, &view.detail) else { return };
-    let inner = popup(f, overlay_area(f, app.compact, 60, 50), &format!("Merge {}", view.pr.label()), accent());
+    let inner =
+        popup(f, overlay_area(f, app.compact, 60, 50), &format!("Merge {}", view.pr.label()), accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
 
     let mut lines = Vec::new();
@@ -26,18 +27,32 @@ pub(in crate::ui) fn draw_merge_dialog(f: &mut Frame, app: &mut App) {
     }
     for (i, method) in dialog.methods.iter().enumerate() {
         let picked = i == dialog.sel;
-        let style = if picked { Style::default().fg(accent()).add_modifier(Modifier::BOLD) } else { Style::default() };
-        lines.push(Line::from(Span::styled(format!("{} {}", if picked { "›" } else { " " }, method.title()), style)));
+        let style = if picked {
+            Style::default().fg(accent()).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        lines.push(Line::from(Span::styled(
+            format!("{} {}", if picked { "›" } else { " " }, method.title()),
+            style,
+        )));
     }
     if let Some(on) = dialog.delete_branch {
         lines.push(Line::default());
-        lines.push(Line::from(format!("[{}] Delete branch {} after merging", if on { "x" } else { " " }, detail.head.branch)));
+        lines.push(Line::from(format!(
+            "[{}] Delete branch {} after merging",
+            if on { "x" } else { " " },
+            detail.head.branch
+        )));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body);
 
     let delete = if dialog.delete_branch.is_some() { " · d delete branch" } else { "" };
     f.render_widget(
-        Paragraph::new(Span::styled(format!("j/k method{delete} · ⏎ merge · Esc cancel"), Style::default().fg(dim()))),
+        Paragraph::new(Span::styled(
+            format!("j/k method{delete} · ⏎ merge · Esc cancel"),
+            Style::default().fg(dim()),
+        )),
         hint_area,
     );
 }
@@ -84,11 +99,21 @@ pub(in crate::ui) fn draw_review_popup(f: &mut Frame, app: &mut App) {
     }
 }
 
-fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&PrDetail>, review: Option<&PendingReview>, compact: bool) {
+fn draw_thread_popup(
+    f: &mut Frame,
+    thread: &mut ThreadPopup,
+    detail: Option<&PrDetail>,
+    review: Option<&PendingReview>,
+    compact: bool,
+) {
     let count = thread.thread_ids.len();
     let shown = thread.thread_ids.get(thread.sel);
     let found = detail.zip(shown).and_then(|(d, id)| d.threads.iter().find(|t| &t.id == id));
-    let title = if count > 1 { format!("Review thread {} of {count}", thread.sel + 1) } else { "Review thread".to_string() };
+    let title = if count > 1 {
+        format!("Review thread {} of {count}", thread.sel + 1)
+    } else {
+        "Review thread".to_string()
+    };
     let inner = popup(f, overlay_area(f, compact, 70, 60), &title, accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
 
@@ -99,7 +124,10 @@ fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&Pr
             let mine = review.into_iter().flat_map(|r| &r.replies).filter(|r| r.thread_id == t.id);
             for reply in mine {
                 lines.push(Line::default());
-                lines.push(Line::styled("  you  reply in your pending review", Style::default().fg(Color::Yellow)));
+                lines.push(Line::styled(
+                    "  you  reply in your pending review",
+                    Style::default().fg(Color::Yellow),
+                ));
                 lines.extend(reply.body.lines().map(|l| Line::raw(format!("  {l}"))));
             }
         }
@@ -107,19 +135,33 @@ fn draw_thread_popup(f: &mut Frame, thread: &mut ThreadPopup, detail: Option<&Pr
     }
     let rows = wrapped_rows(&lines, body.width);
     thread.scroll.fit(rows, body.height);
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((thread.scroll.offset(), 0)), body);
+    f.render_widget(
+        Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((thread.scroll.offset(), 0)),
+        body,
+    );
 
     let resolve = if found.is_some_and(|t| t.resolved) { "x unresolve" } else { "x resolve" };
     let next = if count > 1 { " · n/N thread" } else { "" };
     hint(f, &format!("j/k scroll{next} · r reply · {resolve} · Esc close"), hint_area);
 }
 
-fn draw_pending_panel(f: &mut Frame, sel: usize, pr: &PrRef, detail: Option<&PrDetail>, review: Option<&PendingReview>, compact: bool) {
-    let inner = popup(f, overlay_area(f, compact, 70, 50), &format!("Pending review of {}", pr.label()), accent());
+fn draw_pending_panel(
+    f: &mut Frame,
+    sel: usize,
+    pr: &PrRef,
+    detail: Option<&PrDetail>,
+    review: Option<&PendingReview>,
+    compact: bool,
+) {
+    let inner =
+        popup(f, overlay_area(f, compact, 70, 50), &format!("Pending review of {}", pr.label()), accent());
     let [body, hint_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
     let Some(review) = review else {
         let text = "No comments yet. In a diff, c comments on a line and Ctrl+S adds it here.";
-        f.render_widget(Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: false }), body);
+        f.render_widget(
+            Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: false }),
+            body,
+        );
         hint(f, "R review · Esc close", hint_area);
         return;
     };
@@ -148,7 +190,11 @@ fn draw_pending_panel(f: &mut Frame, sel: usize, pr: &PrRef, detail: Option<&PrD
                 Span::styled(place, Style::default().fg(accent())),
                 Span::raw(format!("  {first}")),
             ]);
-            if picked { highlight_line(line, select_style(true)) } else { line }
+            if picked {
+                highlight_line(line, select_style(true))
+            } else {
+                line
+            }
         })
         .collect();
     f.render_widget(Paragraph::new(lines), body);
@@ -170,7 +216,11 @@ fn draw_verdict_picker(
         .enumerate()
         .map(|(i, event)| {
             let picked = i == sel;
-            let style = if picked { Style::default().fg(accent()).add_modifier(Modifier::BOLD) } else { Style::default() };
+            let style = if picked {
+                Style::default().fg(accent()).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
             Line::from(Span::styled(format!("{} {}", if picked { "›" } else { " " }, event.title()), style))
         })
         .collect();

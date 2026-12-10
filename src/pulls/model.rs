@@ -34,9 +34,7 @@ impl PrGroup {
     /// The GitHub search query that lists this group.
     pub fn query(self) -> &'static str {
         match self {
-            PrGroup::ReviewRequested => {
-                "is:pr is:open archived:false review-requested:@me sort:updated-desc"
-            }
+            PrGroup::ReviewRequested => "is:pr is:open archived:false review-requested:@me sort:updated-desc",
             PrGroup::Authored => "is:pr is:open archived:false author:@me sort:updated-desc",
         }
     }
@@ -318,7 +316,8 @@ pub enum ReviewEvent {
 
 impl ReviewEvent {
     /// In the order the verdict picker lists them.
-    pub const ALL: [ReviewEvent; 3] = [ReviewEvent::Approve, ReviewEvent::RequestChanges, ReviewEvent::Comment];
+    pub const ALL: [ReviewEvent; 3] =
+        [ReviewEvent::Approve, ReviewEvent::RequestChanges, ReviewEvent::Comment];
 
     /// The name GraphQL's `PullRequestReviewEvent` takes.
     pub fn api_name(self) -> &'static str {
@@ -383,7 +382,9 @@ pub enum QueueState {
     /// The base branch has no merge queue.
     NoQueue,
     NotQueued,
-    Queued { position: u32 },
+    Queued {
+        position: u32,
+    },
 }
 
 /// Why a blocked PR can't merge, in the order a person would fix things.
@@ -478,7 +479,12 @@ mod tests {
         assert_eq!(LineSpan::new(12, 10).label(), "10-12");
         assert_eq!((LineSpan::new(12, 10).start(), LineSpan::new(12, 10).end()), (Some(10), 12));
         assert_eq!(LineSpan::One(3).start(), None);
-        let draft = DraftComment { path: "a.rs".into(), side: Side::Left, span: LineSpan::new(4, 2), body: String::new() };
+        let draft = DraftComment {
+            path: "a.rs".into(),
+            side: Side::Left,
+            span: LineSpan::new(4, 2),
+            body: String::new(),
+        };
         assert_eq!(draft.place(), "a.rs:2-4 (old)");
     }
 }

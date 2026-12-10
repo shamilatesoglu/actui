@@ -28,8 +28,7 @@ struct Ticks {
 
 impl Ticks {
     fn of(stats: &TimingStats) -> Self {
-        let (top, mid, bottom) =
-            (fmt_dur(stats.ceiling), fmt_dur(stats.median), fmt_dur(stats.floor));
+        let (top, mid, bottom) = (fmt_dur(stats.ceiling), fmt_dur(stats.median), fmt_dur(stats.floor));
         let width = top.chars().count().max(mid.chars().count()).max(bottom.chars().count());
         Self { top, mid, bottom, width }
     }
@@ -79,12 +78,8 @@ pub(super) fn draw_timing_pane(f: &mut Frame, app: &mut App, area: Rect) {
         let curve = tv.smoothed();
         lines.extend(chart_rows(&l, &stats, &ticks, &curve, chart_h, plot_w, at));
         lines.push(axis_row(&l, plot_w, at, ticks.width));
-        app.hit.timing_plot = Rect {
-            x: inner.x + pre_w as u16,
-            y: inner.y,
-            width: plot_w as u16,
-            height: chart_h as u16,
-        };
+        app.hit.timing_plot =
+            Rect { x: inner.x + pre_w as u16, y: inner.y, width: plot_w as u16, height: chart_h as u16 };
     } else {
         // Too cramped for a chart; the numbers underneath still say everything
         // that fits.
@@ -107,11 +102,7 @@ struct Scale {
 
 impl Scale {
     fn of(stats: &TimingStats, chart_h: usize) -> Self {
-        Self {
-            floor: stats.floor,
-            span: (stats.ceiling - stats.floor).max(1),
-            full: (chart_h * 8) as i64,
-        }
+        Self { floor: stats.floor, span: (stats.ceiling - stats.floor).max(1), full: (chart_h * 8) as i64 }
     }
 
     /// Eighths of a row a bar this long reaches.
@@ -352,10 +343,7 @@ fn stats_row(tv: &TimingView, stats: &TimingStats) -> Line<'static> {
 }
 
 fn note(f: &mut Frame, area: Rect, text: String) {
-    f.render_widget(
-        Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: true }),
-        area,
-    );
+    f.render_widget(Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: true }), area);
 }
 
 /// Collects a row of the plot, merging neighbouring cells that share a style so

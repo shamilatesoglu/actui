@@ -71,7 +71,9 @@ impl PrsState {
     pub fn unsent_count(&self) -> usize {
         let typed = |text: &str| usize::from(!text.trim().is_empty());
         let sent: usize = self.outbox.values().map(|o| typed(o.text())).sum();
-        self.drafts.values().map(PendingReview::len).sum::<usize>() + usize::from(self.box_has_new_text()) + sent
+        self.drafts.values().map(PendingReview::len).sum::<usize>()
+            + usize::from(self.box_has_new_text())
+            + sent
     }
 
     /// Whether closing the open box would lose text: it holds typed text, or
@@ -162,11 +164,13 @@ impl App {
         let Some(view) = &mut self.prs.open else { return false };
         let (Some(diff), Loadable::Ready(detail)) = (&view.files.diff, &view.detail) else { return false };
         let Some(found) = diff.thread_rows.get(&diff.cursor) else { return false };
-        let thread_ids: Vec<String> = found.iter().filter_map(|&i| detail.threads.get(i)).map(|t| t.id.clone()).collect();
+        let thread_ids: Vec<String> =
+            found.iter().filter_map(|&i| detail.threads.get(i)).map(|t| t.id.clone()).collect();
         if thread_ids.is_empty() {
             return false;
         }
-        view.review_popup = Some(ReviewPopup::Thread(ThreadPopup { thread_ids, sel: 0, scroll: Scroll::default() }));
+        view.review_popup =
+            Some(ReviewPopup::Thread(ThreadPopup { thread_ids, sel: 0, scroll: Scroll::default() }));
         true
     }
 
@@ -176,13 +180,15 @@ impl App {
     fn open_conversation_threads(&mut self) -> bool {
         let Some(view) = &mut self.prs.open else { return false };
         let Loadable::Ready(detail) = &view.detail else { return false };
-        let mut threads: Vec<_> = detail.threads.iter().filter_map(|t| Some((t.comments.first()?.created_at, &t.id))).collect();
+        let mut threads: Vec<_> =
+            detail.threads.iter().filter_map(|t| Some((t.comments.first()?.created_at, &t.id))).collect();
         threads.sort_by_key(|(at, _)| *at);
         let thread_ids: Vec<String> = threads.into_iter().map(|(_, id)| id.clone()).collect();
         if thread_ids.is_empty() {
             return false;
         }
-        view.review_popup = Some(ReviewPopup::Thread(ThreadPopup { thread_ids, sel: 0, scroll: Scroll::default() }));
+        view.review_popup =
+            Some(ReviewPopup::Thread(ThreadPopup { thread_ids, sel: 0, scroll: Scroll::default() }));
         true
     }
 
@@ -245,7 +251,9 @@ impl App {
 
     fn compose_reply(&mut self) {
         match self.shown_thread() {
-            Some((thread_id, Some(comment_id), _)) => self.open_compose(ComposeTarget::Reply { thread_id, comment_id }),
+            Some((thread_id, Some(comment_id), _)) => {
+                self.open_compose(ComposeTarget::Reply { thread_id, comment_id })
+            }
             Some((_, None, _)) => self.set_status("That thread has no comment to reply to", true),
             None => self.set_status("That thread is gone", true),
         }
@@ -288,7 +296,9 @@ impl App {
                 let body = comment.body.clone();
                 self.open_compose_with(ComposeTarget::EditDraft { index: sel }, &body);
             }
-            None if sel < review.len() => self.set_status("A reply can't be edited; drop it and reply again", true),
+            None if sel < review.len() => {
+                self.set_status("A reply can't be edited; drop it and reply again", true)
+            }
             None => {}
         }
     }
@@ -373,7 +383,9 @@ impl App {
         };
         let head_oid = match (refusal, head_oid) {
             (None, Some(head_oid)) => head_oid,
-            (why, _) => return self.reopen_compose(compose, why.unwrap_or("The pull request is still loading")),
+            (why, _) => {
+                return self.reopen_compose(compose, why.unwrap_or("The pull request is still loading"))
+            }
         };
         let comment = DraftComment { path, side, span, body: text.clone() };
         self.send_from_box(compose.target, text, PrAction::LineComment { head_oid, comment });
@@ -381,7 +393,12 @@ impl App {
 
     /// Ctrl+S in a reply's box: the reply joins the pending review when the
     /// PR has one, and is posted at once otherwise.
-    pub(super) fn send_reply(&mut self, thread_id: String, comment_id: u64, body: String) -> Result<(), &'static str> {
+    pub(super) fn send_reply(
+        &mut self,
+        thread_id: String,
+        comment_id: u64,
+        body: String,
+    ) -> Result<(), &'static str> {
         let Some(pr) = self.prs.open.as_ref().map(|v| v.pr.clone()) else { return Ok(()) };
         if self.prs.review_sending(&pr) {
             return Err(STILL_SENDING);
@@ -427,13 +444,21 @@ impl App {
             None => (detail.head.oid.clone(), Vec::new(), Vec::new()),
         };
         // An approval says enough by itself; the other verdicts need words.
-        if event != ReviewEvent::Approve && body.trim().is_empty() && comments.is_empty() && replies.is_empty() {
+        if event != ReviewEvent::Approve
+            && body.trim().is_empty()
+            && comments.is_empty()
+            && replies.is_empty()
+        {
             return Err("Nothing to send");
         }
         let node_id = detail.node_id.clone();
         let submission = ReviewSubmission { head_oid, event, body: body.clone(), comments, replies };
         self.prs.sending.insert(pr);
-        self.send_from_box(ComposeTarget::ReviewBody { event }, body, PrAction::SubmitReview { node_id, submission });
+        self.send_from_box(
+            ComposeTarget::ReviewBody { event },
+            body,
+            PrAction::SubmitReview { node_id, submission },
+        );
         Ok(())
     }
 }
@@ -520,7 +545,12 @@ mod tests {
                 path: "src/a.rs".into(),
                 lines: Some(crate::pulls::model::LineSpan::One(12)),
                 side: Side::Right,
-                comments: vec![Comment { id: 42, author: "bob".into(), body: "why?".into(), created_at: Utc::now() }],
+                comments: vec![Comment {
+                    id: 42,
+                    author: "bob".into(),
+                    body: "why?".into(),
+                    created_at: Utc::now(),
+                }],
             }];
         });
         app.prs.open.as_mut().unwrap().sync_threads();
@@ -568,7 +598,10 @@ mod tests {
     fn a_range_across_sides_is_refused() {
         let mut app = app_in_a_diff();
         press(&mut app, KeyCode::Char('v'));
-        assert!(app.prs.open.as_ref().unwrap().files.diff.as_ref().unwrap().mark.is_none(), "a hunk header can't be marked");
+        assert!(
+            app.prs.open.as_ref().unwrap().files.diff.as_ref().unwrap().mark.is_none(),
+            "a hunk header can't be marked"
+        );
 
         // Context next to removed lines belongs to the old side.
         go_to_row(&mut app, 1);
@@ -684,7 +717,9 @@ mod tests {
 
         submit(&mut app, 1, "fix");
         let sent = match &app.pending[..] {
-            [Command::Pr(PrCommand::Act { action: PrAction::SubmitReview { node_id, submission }, .. })] => {
+            [Command::Pr(PrCommand::Act {
+                action: PrAction::SubmitReview { node_id, submission }, ..
+            })] => {
                 assert_eq!(node_id, "PR_7");
                 submission.clone()
             }
@@ -716,7 +751,11 @@ mod tests {
                 if submission.event == ReviewEvent::Comment && submission.comments.len() == 1
         ));
         let pr = pr(&app);
-        app.apply(DataMsg::Pr(PrMsg::ActDone { pr: pr.clone(), kind: PrActionKind::SubmitReview, result: Ok(()) }));
+        app.apply(DataMsg::Pr(PrMsg::ActDone {
+            pr: pr.clone(),
+            kind: PrActionKind::SubmitReview,
+            result: Ok(()),
+        }));
         assert!(!app.prs.drafts.contains_key(&pr));
         assert_eq!(status(&app), Some(("Review submitted", false)));
     }
@@ -814,7 +853,11 @@ mod tests {
         assert_eq!(drafts(&app).len(), 1);
 
         let pr = pr(&app);
-        app.apply(DataMsg::Pr(PrMsg::ActDone { pr: pr.clone(), kind: PrActionKind::SubmitReview, result: Ok(()) }));
+        app.apply(DataMsg::Pr(PrMsg::ActDone {
+            pr: pr.clone(),
+            kind: PrActionKind::SubmitReview,
+            result: Ok(()),
+        }));
         assert!(!app.prs.drafts.contains_key(&pr));
         assert!(!app.prs.review_sending(&pr));
     }
@@ -826,7 +869,11 @@ mod tests {
         submit(&mut app, 2, "");
         let pr = pr(&app);
         assert!(app.prs.review_sending(&pr));
-        app.apply(DataMsg::Pr(PrMsg::ActDone { pr: pr.clone(), kind: PrActionKind::SubmitReview, result: Err("no".into()) }));
+        app.apply(DataMsg::Pr(PrMsg::ActDone {
+            pr: pr.clone(),
+            kind: PrActionKind::SubmitReview,
+            result: Err("no".into()),
+        }));
         assert!(!app.prs.review_sending(&pr));
         assert_eq!(drafts(&app).len(), 1);
         press(&mut app, KeyCode::Esc);

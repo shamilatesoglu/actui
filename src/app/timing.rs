@@ -252,12 +252,7 @@ impl TimingView {
             .position(|b| b.peak == self.cursor)
             // A resize can fold the cursor's run in beside a longer one, which
             // leaves it off the peaks. Fall back to the nearest column.
-            .unwrap_or_else(|| {
-                l.bars
-                    .iter()
-                    .position(|b| b.peak > self.cursor)
-                    .unwrap_or(l.bars.len() - 1)
-            })
+            .unwrap_or_else(|| l.bars.iter().position(|b| b.peak > self.cursor).unwrap_or(l.bars.len() - 1))
     }
 
     /// Min, median, max, and which way the recent runs are heading.
@@ -285,9 +280,7 @@ impl TimingView {
         let n = self.points.len();
         let (least, most) = SMOOTH_WINDOW;
         let half = (n / 10).clamp(least, most) / 2;
-        (0..n)
-            .map(|i| median_of(&self.points[i.saturating_sub(half)..(i + half + 1).min(n)]))
-            .collect()
+        (0..n).map(|i| median_of(&self.points[i.saturating_sub(half)..(i + half + 1).min(n)])).collect()
     }
 
     /// Percent change between the median of the last few runs and the median of

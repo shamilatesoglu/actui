@@ -14,6 +14,9 @@ use crossterm::event::{Event, EventStream, KeyEventKind};
 use futures::{FutureExt, StreamExt};
 use github::{Cond, Github, Repo, WfDispatch};
 use std::io::IsTerminal;
+use std::panic::PanicHookInfo;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc::{self, UnboundedSender};
 
@@ -102,12 +105,57 @@ async fn main() -> Result<()> {
     };
 
     let mut terminal = ratatui::init();
+    // A panic unwinds past the linear restore below and would leave raw mode
+    // and the alternate screen on, so the panic hook restores too.
+    let restore = Arc::new(RestoreGuard::new());
+    let prev_hook = std::panic::take_hook();
+    std::panic::set_hook(panic_hook(restore.clone(), prev_hook, restore_terminal));
     // Mouse: wheel scrolls, click selects rows / panes / filter tabs.
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::EnableMouseCapture);
     let res = run(&mut terminal, gh, cfg, colors).await;
+    restore.restore_once(restore_terminal);
+    res
+}
+
+/// The terminal is restored exactly once: by `main`'s linear path, by the
+/// panic hook, or by whichever gets there first. A panic inside a tokio
+/// spawned task never unwinds through `main`, so there the hook is the only
+/// restore.
+struct RestoreGuard(AtomicBool);
+
+impl RestoreGuard {
+    fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    /// Runs `restore` on the first call only; later calls are no-ops.
+    fn restore_once(&self, restore: impl FnOnce()) {
+        if !self.0.swap(true, Ordering::SeqCst) {
+            restore();
+        }
+    }
+}
+
+/// The terminal teardown: mouse capture off, then the alternate screen left
+/// and raw mode disabled. The same sequence `main` runs on the linear path.
+fn restore_terminal() {
     let _ = crossterm::execute!(std::io::stdout(), crossterm::event::DisableMouseCapture);
     ratatui::restore();
-    res
+}
+
+/// The panic hook: restores the terminal — once, shared with `main`'s linear
+/// path — then chains to the hook that ran before it, so the panic still
+/// prints, on the normal screen instead of into the alternate screen the
+/// terminal discards.
+fn panic_hook(
+    guard: Arc<RestoreGuard>,
+    prev: Box<dyn Fn(&PanicHookInfo<'_>) + Sync + Send + 'static>,
+    restore: impl Fn() + Send + Sync + 'static,
+) -> Box<dyn Fn(&PanicHookInfo<'_>) + Sync + Send + 'static> {
+    Box::new(move |info| {
+        guard.restore_once(&restore);
+        prev(info);
+    })
 }
 
 /// The terminal's foreground and background colors.
@@ -156,10 +204,7 @@ fn terminal_colors(wait: Duration) -> Option<TermColors> {
     let mut options = terminal_colorsaurus::QueryOptions::default();
     options.timeout = wait;
     let colors = terminal_colorsaurus::color_palette(options).ok()?;
-    Some(TermColors {
-        fg: colors.foreground.scale_to_8bit(),
-        bg: colors.background.scale_to_8bit(),
-    })
+    Some(TermColors { fg: colors.foreground.scale_to_8bit(), bg: colors.background.scale_to_8bit() })
 }
 
 fn palette(source: ThemeSource) -> ui::Theme {
@@ -483,11 +528,8 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                 tokio::spawn(async move {
                     match gh.job_logs(&repo, job_id).await {
                         Ok(text) => {
-                            let text = if text.trim().is_empty() {
-                                "(no logs yet)".to_string()
-                            } else {
-                                text
-                            };
+                            let text =
+                                if text.trim().is_empty() { "(no logs yet)".to_string() } else { text };
                             let _ = tx.send(DataMsg::Logs { job_id, title, text });
                         }
                         Err(e) => {
@@ -513,11 +555,7 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                                 .collect::<Vec<_>>()
                         }
                     });
-                    let items = futures::future::join_all(fetches)
-                        .await
-                        .into_iter()
-                        .flatten()
-                        .collect();
+                    let items = futures::future::join_all(fetches).await.into_iter().flatten().collect();
                     let _ = tx.send(DataMsg::Annotations { run_id, items });
                 });
             }
@@ -560,13 +598,18 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                             let _ = tx.send(DataMsg::WorkflowInputs { repo, dispatchable: true, inputs });
                         }
                         Ok(WfDispatch::NotDispatchable) => {
-                            let _ = tx.send(DataMsg::WorkflowInputs { repo, dispatchable: false, inputs: vec![] });
+                            let _ = tx.send(DataMsg::WorkflowInputs {
+                                repo,
+                                dispatchable: false,
+                                inputs: vec![],
+                            });
                         }
                         Err(e) => {
                             // Couldn't read/parse the YAML — let the user dispatch
                             // with just a ref rather than blocking entirely.
                             let _ = tx.send(DataMsg::Error(format!("reading inputs: {e}")));
-                            let _ = tx.send(DataMsg::WorkflowInputs { repo, dispatchable: true, inputs: vec![] });
+                            let _ =
+                                tx.send(DataMsg::WorkflowInputs { repo, dispatchable: true, inputs: vec![] });
                         }
                     }
                 });
@@ -578,10 +621,7 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                     let msg = match gh.dispatch(&repo, workflow_id, &git_ref, inputs).await {
                         Ok(()) => DataMsg::Action(ok),
                         // Drop the optimistic placeholder we showed on submit.
-                        Err(e) => DataMsg::DispatchFailed {
-                            placeholder_id,
-                            err: format!("dispatch: {e}"),
-                        },
+                        Err(e) => DataMsg::DispatchFailed { placeholder_id, err: format!("dispatch: {e}") },
                     };
                     let _ = tx.send(msg);
                 });
@@ -620,7 +660,9 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                 let (gh, tx) = (gh.clone(), tx.clone());
                 tokio::spawn(async move {
                     match gh.pending_deployments(&repo, run_id).await {
-                        Ok(items) => { let _ = tx.send(DataMsg::PendingDeployments { run_id, items }); }
+                        Ok(items) => {
+                            let _ = tx.send(DataMsg::PendingDeployments { run_id, items });
+                        }
                         Err(e) => {
                             // Report, and send an empty set so the UI falls back to
                             // the fork-PR approval path rather than hanging.
@@ -643,8 +685,7 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                 tokio::spawn(async move {
                     // Branches and tags in parallel; either failing yields an empty
                     // list so the picker still opens with whatever resolved.
-                    let (branches, tags) =
-                        tokio::join!(gh.list_branches(&repo), gh.list_tags(&repo));
+                    let (branches, tags) = tokio::join!(gh.list_branches(&repo), gh.list_tags(&repo));
                     if let Err(e) = &branches {
                         let _ = tx.send(DataMsg::Error(format!("branches: {e}")));
                     }
@@ -669,7 +710,8 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                     }
                     // Each org's runners in parallel; a 403 (no admin) becomes a
                     // per-org note rather than failing the whole view.
-                    let org_lists = futures::future::join_all(names.iter().map(|org| gh.list_org_runners(org)));
+                    let org_lists =
+                        futures::future::join_all(names.iter().map(|org| gh.list_org_runners(org)));
                     // Each watched repo's own runners, a few at a time. Repos that
                     // refuse (no admin) or have none are left out.
                     let repo_lists = futures::stream::iter(repos)
@@ -716,8 +758,12 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                 let (gh, tx) = (gh.clone(), tx.clone());
                 tokio::spawn(async move {
                     match gh.list_artifacts(&repo, run_id).await {
-                        Ok(artifacts) => { let _ = tx.send(DataMsg::Artifacts { run_id, artifacts }); }
-                        Err(e) => { let _ = tx.send(DataMsg::Error(format!("artifacts: {e}"))); }
+                        Ok(artifacts) => {
+                            let _ = tx.send(DataMsg::Artifacts { run_id, artifacts });
+                        }
+                        Err(e) => {
+                            let _ = tx.send(DataMsg::Error(format!("artifacts: {e}")));
+                        }
                     }
                 });
             }
@@ -739,19 +785,29 @@ fn dispatch_commands(app: &mut App, gh: &Github, cfg: &Config, tx: &UnboundedSen
                         Ok(bytes) => {
                             let file = format!("{name}.zip");
                             match std::fs::write(&file, &bytes) {
-                                Ok(()) => { let _ = tx.send(DataMsg::Action(format!("Saved {file}"))); }
-                                Err(e) => { let _ = tx.send(DataMsg::Error(format!("writing {file}: {e}"))); }
+                                Ok(()) => {
+                                    let _ = tx.send(DataMsg::Action(format!("Saved {file}")));
+                                }
+                                Err(e) => {
+                                    let _ = tx.send(DataMsg::Error(format!("writing {file}: {e}")));
+                                }
                             }
                         }
-                        Err(e) => { let _ = tx.send(DataMsg::Error(format!("download: {e}"))); }
+                        Err(e) => {
+                            let _ = tx.send(DataMsg::Error(format!("download: {e}")));
+                        }
                     }
                 });
             }
             Command::SaveLogs { name, content } => {
                 let tx = tx.clone();
                 match std::fs::write(&name, content) {
-                    Ok(()) => { let _ = tx.send(DataMsg::Action(format!("Saved {name}"))); }
-                    Err(e) => { let _ = tx.send(DataMsg::Error(format!("writing {name}: {e}"))); }
+                    Ok(()) => {
+                        let _ = tx.send(DataMsg::Action(format!("Saved {name}")));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(DataMsg::Error(format!("writing {name}: {e}")));
+                    }
                 }
             }
             Command::Pr(cmd) => pulls::run_command(cmd, gh, tx),
@@ -782,11 +838,7 @@ fn desktop_notify(title: String, body: String, failed: bool) {
     let mut n = Notification::new();
     n.summary(&title).body(&body).appname("actui");
     #[cfg(target_os = "linux")]
-    n.urgency(if failed {
-        notify_rust::Urgency::Critical
-    } else {
-        notify_rust::Urgency::Normal
-    });
+    n.urgency(if failed { notify_rust::Urgency::Critical } else { notify_rust::Urgency::Normal });
     #[cfg(not(target_os = "linux"))]
     let _ = failed;
     let _ = n.show();
@@ -796,12 +848,7 @@ fn desktop_notify(title: String, body: String, failed: bool) {
 fn desktop_notify(_title: String, _body: String, _failed: bool) {}
 
 /// Discover repos, then stream their recent runs back as they arrive.
-fn spawn_refresh(
-    gh: &Github,
-    cfg: &Config,
-    tx: &UnboundedSender<DataMsg>,
-    deep: Option<String>,
-) {
+fn spawn_refresh(gh: &Github, cfg: &Config, tx: &UnboundedSender<DataMsg>, deep: Option<String>) {
     let gh = gh.clone();
     let cfg = cfg.clone();
     let tx = tx.clone();
@@ -854,6 +901,7 @@ fn spawn_refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     fn args(list: &[&str]) -> Cli {
         parse_args(list.iter().map(|a| a.to_string()))
@@ -885,5 +933,84 @@ mod tests {
     #[test]
     fn ansi_colors_stand_in_when_the_terminal_stays_silent() {
         assert_eq!(resolve_theme("auto", None), ThemeSource::Ansi);
+    }
+
+    /// The panic hook is process-global and tests run in parallel, so tests
+    /// that install one hold this while doing so.
+    fn hook_serial() -> std::sync::MutexGuard<'static, ()> {
+        static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A chained hook that counts the calls it receives.
+    fn counting_chain(counter: &Arc<AtomicUsize>) -> Box<dyn Fn(&PanicHookInfo<'_>) + Sync + Send + 'static> {
+        let counter = counter.clone();
+        Box::new(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    #[test]
+    fn the_panic_hook_restores_once() {
+        let _serial = hook_serial();
+        let saved = std::panic::take_hook();
+        let guard = Arc::new(RestoreGuard::new());
+        let restores = Arc::new(AtomicUsize::new(0));
+        let counter = restores.clone();
+        std::panic::set_hook(panic_hook(guard, counting_chain(&Arc::new(AtomicUsize::new(0))), move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        for _ in 0..2 {
+            let _ = std::panic::catch_unwind(|| panic!("panic hook test"));
+        }
+        std::panic::set_hook(saved);
+        assert_eq!(restores.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_linear_path_still_restores() {
+        let _serial = hook_serial();
+        let saved = std::panic::take_hook();
+        let guard = Arc::new(RestoreGuard::new());
+        let restores = Arc::new(AtomicUsize::new(0));
+        let count = {
+            let r = restores.clone();
+            move || {
+                r.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        std::panic::set_hook(panic_hook(
+            guard.clone(),
+            counting_chain(&Arc::new(AtomicUsize::new(0))),
+            count,
+        ));
+        // The normal path: no panic, and the linear restore runs once.
+        let count = {
+            let r = restores.clone();
+            move || {
+                r.fetch_add(1, Ordering::SeqCst);
+            }
+        };
+        guard.restore_once(count);
+        let after_linear = restores.load(Ordering::SeqCst);
+        // A panic after the linear path already restored adds no second one.
+        let _ = std::panic::catch_unwind(|| panic!("panic after the linear path"));
+        std::panic::set_hook(saved);
+        assert_eq!(after_linear, 1);
+        assert_eq!(restores.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_chained_hook_still_runs() {
+        let _serial = hook_serial();
+        let saved = std::panic::take_hook();
+        let guard = Arc::new(RestoreGuard::new());
+        let chained = Arc::new(AtomicUsize::new(0));
+        std::panic::set_hook(panic_hook(guard, counting_chain(&chained), || {}));
+        for _ in 0..2 {
+            let _ = std::panic::catch_unwind(|| panic!("chain test"));
+        }
+        std::panic::set_hook(saved);
+        assert_eq!(chained.load(Ordering::SeqCst), 2);
     }
 }

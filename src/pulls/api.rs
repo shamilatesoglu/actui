@@ -49,7 +49,8 @@ fn parse_graphql<T: DeserializeOwned>(body: &str) -> Result<(T, Vec<String>)> {
 /// answers a refused mutation with `data` holding a null result next to the
 /// error, which must not read as success.
 fn parse_mutation<T: DeserializeOwned>(body: &str) -> Result<T> {
-    let resp: GraphqlResponse<serde_json::Value> = serde_json::from_str(body).context("bad GraphQL response")?;
+    let resp: GraphqlResponse<serde_json::Value> =
+        serde_json::from_str(body).context("bad GraphQL response")?;
     if let Some(first) = resp.errors.into_iter().next() {
         return Err(anyhow!(first.message));
     }
@@ -81,15 +82,17 @@ impl Github {
         parse_graphql(&self.graphql_body(query, variables).await?)
     }
 
-    pub(crate) async fn mutate<T: DeserializeOwned>(&self, mutation: &str, variables: serde_json::Value) -> Result<T> {
+    pub(crate) async fn mutate<T: DeserializeOwned>(
+        &self,
+        mutation: &str,
+        variables: serde_json::Value,
+    ) -> Result<T> {
         parse_mutation(&self.graphql_body(mutation, variables).await?)
     }
 
     /// Lists the open pull requests of one group, most recently updated first.
     pub async fn search_prs(&self, group: PrGroup) -> Result<Vec<PrSummary>> {
-        let (data, errors) = self
-            .graphql(SEARCH_QUERY, serde_json::json!({ "q": group.query() }))
-            .await?;
+        let (data, errors) = self.graphql(SEARCH_QUERY, serde_json::json!({ "q": group.query() })).await?;
         parse_search(data, errors)
     }
 
@@ -97,10 +100,7 @@ impl Github {
     pub async fn pr_detail(&self, pr: &PrRef) -> Result<PrDetail> {
         let (owner, name) = pr.repo.split_once('/').context("repo is not owner/name")?;
         let (data, errors) = self
-            .graphql(
-                DETAIL_QUERY,
-                serde_json::json!({ "owner": owner, "name": name, "number": pr.number }),
-            )
+            .graphql(DETAIL_QUERY, serde_json::json!({ "owner": owner, "name": name, "number": pr.number }))
             .await?;
         detail_answer(data, errors)
     }
@@ -184,11 +184,7 @@ fn review_decision(decision: Option<&str>) -> ReviewDecision {
 
 impl From<PrNode> for PrSummary {
     fn from(node: PrNode) -> Self {
-        let rollup = node
-            .commits
-            .nodes
-            .first()
-            .and_then(|c| c.commit.status_check_rollup.as_ref());
+        let rollup = node.commits.nodes.first().and_then(|c| c.commit.status_check_rollup.as_ref());
         PrSummary {
             pr: PrRef { repo: node.repository.name_with_owner, number: node.number },
             title: node.title,
@@ -212,8 +208,8 @@ fn parse_search(data: serde_json::Value, errors: Vec<String>) -> Result<Vec<PrSu
         if node.is_null() || node.as_object().is_some_and(|o| o.is_empty()) {
             continue;
         }
-        let node: PrNode = serde_json::from_value(node)
-            .map_err(|e| anyhow!("bad pull request in search: {e}"))?;
+        let node: PrNode =
+            serde_json::from_value(node).map_err(|e| anyhow!("bad pull request in search: {e}"))?;
         prs.push(PrSummary::from(node));
     }
     // Nothing found next to an error is that error, not an empty list.
@@ -401,18 +397,12 @@ fn verdict(state: &str) -> Verdict {
 }
 
 fn comment(node: CommentNode) -> Comment {
-    Comment {
-        id: node.database_id,
-        author: login(node.author),
-        body: node.body,
-        created_at: node.created_at,
-    }
+    Comment { id: node.database_id, author: login(node.author), body: node.body, created_at: node.created_at }
 }
 
 fn check(node: ContextNode) -> Check {
-    let link = |url: Option<String>| {
-        url.filter(|u| !u.is_empty()).map_or(CheckTarget::Nothing, CheckTarget::Link)
-    };
+    let link =
+        |url: Option<String>| url.filter(|u| !u.is_empty()).map_or(CheckTarget::Nothing, CheckTarget::Link);
     if node.kind == "CheckRun" {
         let state = match (node.status.as_deref(), node.conclusion.as_deref()) {
             (Some("COMPLETED"), Some("SUCCESS")) => CheckState::Passed,
@@ -449,8 +439,7 @@ fn merge_methods(repo: &RepoNode) -> Vec<MergeMethod> {
         (MergeMethod::Squash, repo.squash_merge_allowed),
         (MergeMethod::Rebase, repo.rebase_merge_allowed),
     ];
-    let mut methods: Vec<MergeMethod> =
-        allowed.iter().filter(|(_, on)| *on).map(|(m, _)| *m).collect();
+    let mut methods: Vec<MergeMethod> = allowed.iter().filter(|(_, on)| *on).map(|(m, _)| *m).collect();
     if let Some(at) = methods.iter().position(|m| *m == default) {
         methods.remove(at);
         methods.insert(0, default);
@@ -465,7 +454,8 @@ fn detail_answer(data: serde_json::Value, errors: Vec<String>) -> Result<PrDetai
 }
 
 fn parse_detail(data: serde_json::Value) -> Result<PrDetail> {
-    let data: DetailData = serde_json::from_value(data).map_err(|e| anyhow!("bad pull request response: {e}"))?;
+    let data: DetailData =
+        serde_json::from_value(data).map_err(|e| anyhow!("bad pull request response: {e}"))?;
     let mut repo = data.repository.ok_or_else(|| anyhow!("PR not found or no access"))?;
     let pr = repo.pull_request.take().ok_or_else(|| anyhow!("PR not found or no access"))?;
     let merge_methods = merge_methods(&repo);
@@ -484,8 +474,7 @@ fn parse_detail(data: serde_json::Value) -> Result<PrDetail> {
         .map(|r| Reviewer { login: login(r.author), verdict: verdict(&r.state) })
         .filter(|r| !requested.contains(&r.login))
         .collect();
-    reviewers
-        .extend(requested.into_iter().map(|login| Reviewer { login, verdict: Verdict::Requested }));
+    reviewers.extend(requested.into_iter().map(|login| Reviewer { login, verdict: Verdict::Requested }));
 
     let checks = pr
         .commits
@@ -626,7 +615,9 @@ impl Github {
         }
         let raw = match step {
             FirstPage::Unchanged(raw) => return parse_files(raw),
-            FirstPage::Lost => return Err(anyhow!("GitHub says the files are unchanged, but none were kept")),
+            FirstPage::Lost => {
+                return Err(anyhow!("GitHub says the files are unchanged, but none were kept"))
+            }
             FirstPage::Changed { files, more: false } => files,
             FirstPage::Changed { files, more: true } => match self.later_file_pages(&url, files).await {
                 Ok(files) => files,
@@ -646,7 +637,11 @@ impl Github {
     }
 
     /// Reads the pages after the first and adds them to `files`.
-    async fn later_file_pages(&self, url: &str, mut files: Vec<serde_json::Value>) -> Result<Vec<serde_json::Value>> {
+    async fn later_file_pages(
+        &self,
+        url: &str,
+        mut files: Vec<serde_json::Value>,
+    ) -> Result<Vec<serde_json::Value>> {
         let mut page = 1;
         let mut last_len = FILES_PER_PAGE;
         while last_len == FILES_PER_PAGE && page < FILES_MAX_PAGES {
@@ -661,7 +656,8 @@ impl Github {
 }
 
 fn parse_files(raw: Vec<serde_json::Value>) -> Result<Vec<PrFile>> {
-    let raw: Vec<RawFile> = serde_json::from_value(serde_json::Value::Array(raw)).context("bad files response")?;
+    let raw: Vec<RawFile> =
+        serde_json::from_value(serde_json::Value::Array(raw)).context("bad files response")?;
     Ok(raw.into_iter().map(PrFile::from).collect())
 }
 
@@ -747,7 +743,8 @@ impl Github {
         let review_id = added.add_pull_request_review.pull_request_review.id;
         let finish = async {
             for reply in &review.replies {
-                let vars = serde_json::json!({ "review": review_id, "thread": reply.thread_id, "body": reply.body });
+                let vars =
+                    serde_json::json!({ "review": review_id, "thread": reply.thread_id, "body": reply.body });
                 self.mutate::<serde_json::Value>(REPLY_IN_REVIEW, vars).await?;
             }
             let vars = serde_json::json!({ "review": review_id, "event": review.event.api_name(), "body": review.body });
@@ -755,7 +752,9 @@ impl Github {
         };
         if let Err(e) = finish.await {
             // The first error is what the user needs to see, not a failed clean-up.
-            let _ = self.mutate::<serde_json::Value>(DELETE_REVIEW, serde_json::json!({ "review": review_id })).await;
+            let _ = self
+                .mutate::<serde_json::Value>(DELETE_REVIEW, serde_json::json!({ "review": review_id }))
+                .await;
             return Err(e);
         }
         Ok(())
@@ -812,7 +811,8 @@ fn line_comment_body(head_oid: &str, comment: &DraftComment) -> serde_json::Valu
 /// is what was wanted: a repo that deletes merged branches itself got there
 /// first.
 fn branch_already_gone(status: reqwest::StatusCode, body: &str) -> bool {
-    let not_there = status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+    let not_there =
+        status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
     not_there && body.contains("Reference does not exist")
 }
 
@@ -832,14 +832,17 @@ fn branch_ref_url(repo: &str, branch: &str) -> Result<reqwest::Url> {
 const ENQUEUE: &str = "mutation($id: ID!, $oid: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $oid }) { clientMutationId } }";
 const DEQUEUE: &str = "mutation($id: ID!) { dequeuePullRequest(input: { id: $id }) { clientMutationId } }";
 const MARK_READY: &str = "mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }";
-const CONVERT_TO_DRAFT: &str = "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }";
+const CONVERT_TO_DRAFT: &str =
+    "mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { clientMutationId } }";
 /// Without an `event` the review stays pending, so replies can join it before it is submitted.
 const ADD_REVIEW: &str = "mutation($pr: ID!, $oid: GitObjectID!, $threads: [DraftPullRequestReviewThread!]!) { addPullRequestReview(input: { pullRequestId: $pr, commitOID: $oid, threads: $threads }) { pullRequestReview { id } } }";
 const REPLY_IN_REVIEW: &str = "mutation($review: ID!, $thread: ID!, $body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewId: $review, pullRequestReviewThreadId: $thread, body: $body }) { clientMutationId } }";
 const SUBMIT_REVIEW: &str = "mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String!) { submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) { clientMutationId } }";
 const DELETE_REVIEW: &str = "mutation($review: ID!) { deletePullRequestReview(input: { pullRequestReviewId: $review }) { clientMutationId } }";
-const RESOLVE_THREAD: &str = "mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { clientMutationId } }";
-const UNRESOLVE_THREAD: &str = "mutation($id: ID!) { unresolveReviewThread(input: { threadId: $id }) { clientMutationId } }";
+const RESOLVE_THREAD: &str =
+    "mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { clientMutationId } }";
+const UNRESOLVE_THREAD: &str =
+    "mutation($id: ID!) { unresolveReviewThread(input: { threadId: $id }) { clientMutationId } }";
 
 #[cfg(test)]
 mod tests {
@@ -975,7 +978,8 @@ mod tests {
 
     #[test]
     fn a_range_comment_carries_its_start_and_a_single_line_does_not() {
-        let comment = |span| DraftComment { path: "src/a.rs".into(), side: Side::Left, span, body: "why?".into() };
+        let comment =
+            |span| DraftComment { path: "src/a.rs".into(), side: Side::Left, span, body: "why?".into() };
         assert_eq!(
             draft_thread(&comment(LineSpan::One(12))),
             serde_json::json!({ "path": "src/a.rs", "line": 12, "side": "LEFT", "body": "why?" })
@@ -996,7 +1000,8 @@ mod tests {
 
     #[test]
     fn a_rate_limited_reply_is_recognised() {
-        let limited = r#"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#;
+        let limited =
+            r#"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#;
         assert!(says_rate_limited(limited));
         let other = r#"{"data":null,"errors":[{"type":"NOT_FOUND","message":"nope"}]}"#;
         assert!(!says_rate_limited(other));

@@ -52,9 +52,7 @@ pub struct LogsView {
 
 /// Strip a leading BOM, trailing CR/LF, and the ISO timestamp prefix.
 pub(crate) fn log_content(raw: &str) -> &str {
-    let s = raw
-        .trim_start_matches('\u{feff}')
-        .trim_end_matches(['\r', '\n']);
+    let s = raw.trim_start_matches('\u{feff}').trim_end_matches(['\r', '\n']);
     if let Some((first, rest)) = s.split_once(' ') {
         if first.len() >= 20 && first.contains('T') && first.contains(':') {
             return rest;
@@ -67,14 +65,26 @@ pub(crate) fn log_content(raw: &str) -> &str {
 /// glued into a path, a filename, a flag or an identifier — `Error.cpp`,
 /// `-ErrorAction`, `thiserror` — is not this word. See `words`.
 const ERROR_WORDS: &[&str] = &[
-    "error", "errors",
-    "fail", "fails", "failed", "failing", "failure", "failures",
+    "error",
+    "errors",
+    "fail",
+    "fails",
+    "failed",
+    "failing",
+    "failure",
+    "failures",
     "fatal",
-    "panic", "panics", "panicked",
-    "exception", "exceptions",
+    "panic",
+    "panics",
+    "panicked",
+    "exception",
+    "exceptions",
     "traceback",
     "segfault",
-    "abort", "aborts", "aborted", "aborting",
+    "abort",
+    "aborts",
+    "aborted",
+    "aborting",
     "unable",
     "non-zero",
 ];
@@ -189,18 +199,13 @@ fn is_error_type(word: &str) -> bool {
 /// Whether `needle` — which must be lowercase — appears anywhere in
 /// `haystack`, ignoring case.
 fn contains_ignoring_case(haystack: &str, needle: &str) -> bool {
-    haystack
-        .as_bytes()
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+    haystack.as_bytes().windows(needle.len()).any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 /// Parse the RFC3339 timestamp GitHub prefixes onto each log line.
 fn line_time(raw: &str) -> Option<DateTime<Utc>> {
     let tok = raw.trim_start_matches('\u{feff}').split(' ').next()?;
-    DateTime::parse_from_rfc3339(tok)
-        .ok()
-        .map(|t| t.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(tok).ok().map(|t| t.with_timezone(&Utc))
 }
 
 impl LogsView {
@@ -364,11 +369,7 @@ impl LogsView {
     }
 
     pub fn cursor_to(&mut self, top: bool) {
-        self.cursor = if top {
-            0
-        } else {
-            self.visible.len().saturating_sub(1)
-        };
+        self.cursor = if top { 0 } else { self.visible.len().saturating_sub(1) };
         if !self.visible.is_empty() && self.visible[self.cursor] == usize::MAX {
             self.move_cursor(if top { 1 } else { -1 });
         }
@@ -552,7 +553,7 @@ mod tests {
         lv.update_search();
         assert_eq!(lv.matches.len(), 2); // "Contents: read", "Metadata: read"
         assert!(!lv.groups[0].collapsed); // search revealed the folded group
-        // Both matches are now visible and cursor sits on the first.
+                                          // Both matches are now visible and cursor sits on the first.
         assert_eq!(log_content(&lv.lines[lv.visible[lv.cursor]]), "Contents: read");
         lv.next_match(1);
         assert_eq!(log_content(&lv.lines[lv.visible[lv.cursor]]), "Metadata: read");

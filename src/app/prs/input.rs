@@ -57,7 +57,8 @@ impl App {
             return;
         }
         // So does a search box.
-        if let Some(diff) = self.prs.open.as_mut().and_then(|v| v.files.diff.as_mut()).filter(|d| d.searching) {
+        if let Some(diff) = self.prs.open.as_mut().and_then(|v| v.files.diff.as_mut()).filter(|d| d.searching)
+        {
             key_search_box(diff, key);
             return;
         }
@@ -91,7 +92,8 @@ impl App {
             }
             KeyCode::Char('o') => {
                 // A file GitHub sends no diff for is read on its Files page.
-                let no_diff = view.tab == PrTab::Files && view.files.shown_file().is_some_and(|f| f.patch.is_none());
+                let no_diff =
+                    view.tab == PrTab::Files && view.files.shown_file().is_some_and(|f| f.patch.is_none());
                 let url = if no_diff { format!("{}/files", view.pr.url()) } else { view.pr.url() };
                 self.pending.push(Command::OpenUrl(url));
             }
@@ -108,8 +110,12 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up if view.tab != PrTab::Files => view.scroll_text(-1),
             KeyCode::PageDown if view.tab == PrTab::Conversation => view.page_conversation(1),
             KeyCode::PageUp if view.tab == PrTab::Conversation => view.page_conversation(-1),
-            KeyCode::Char('g') | KeyCode::Home if view.tab == PrTab::Conversation => view.scroll_text(i32::MIN),
-            KeyCode::Char('G') | KeyCode::End if view.tab == PrTab::Conversation => view.scroll_text(i32::MAX),
+            KeyCode::Char('g') | KeyCode::Home if view.tab == PrTab::Conversation => {
+                view.scroll_text(i32::MIN)
+            }
+            KeyCode::Char('G') | KeyCode::End if view.tab == PrTab::Conversation => {
+                view.scroll_text(i32::MAX)
+            }
             KeyCode::Char('c') if view.tab != PrTab::Files => self.open_compose(ComposeTarget::PrComment),
             KeyCode::Char('D') => self.ask_toggle_draft(),
             KeyCode::Char('m') => self.start_merge(),

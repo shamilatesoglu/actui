@@ -42,8 +42,15 @@ fn write_readme_screenshot() {
 /// release that just went out.
 fn demo() -> App {
     let now = Utc::now();
-    let run = |id: u64, repo: &str, flow: &str, number: u64, branch: &str, status: &str,
-               conclusion: Option<&str>, ago: i64, took: i64| {
+    let run = |id: u64,
+               repo: &str,
+               flow: &str,
+               number: u64,
+               branch: &str,
+               status: &str,
+               conclusion: Option<&str>,
+               ago: i64,
+               took: i64| {
         let start = now - Duration::seconds(ago);
         Run {
             id,
@@ -83,9 +90,7 @@ fn demo() -> App {
     app.panes = crate::app::Panes::new(&app.state);
     app.user = "you".into();
     app.apply(DataMsg::Repos(
-        ["org/api", "org/infra", "org/mobile", "org/web", "you/dotfiles"]
-            .map(String::from)
-            .to_vec(),
+        ["org/api", "org/infra", "org/mobile", "org/web", "you/dotfiles"].map(String::from).to_vec(),
     ));
     app.loading = false;
     app.fetching.clear(); // nothing was really sent for
@@ -110,13 +115,8 @@ fn demo() -> App {
             job(13, "lint", "completed", Some("success"), 70, 17),
         ],
     });
-    let release = RunTag {
-        name: "v0.4.0".into(),
-        url: String::new(),
-        released: true,
-        title: None,
-        prerelease: false,
-    };
+    let release =
+        RunTag { name: "v0.4.0".into(), url: String::new(), released: true, title: None, prerelease: false };
     app.apply(DataMsg::Tags { found: vec![(3, Some(release))] });
     app
 }
@@ -169,7 +169,8 @@ fn to_svg(buf: &Buffer) -> String {
             let fill = hex(color(cell.fg, TEXT));
             let sym = cell.symbol();
             if let Some(path) = box_path(sym, left, top) {
-                let _ = writeln!(lines, r#"<path d="{path}" stroke="{fill}" fill="none" stroke-width="1.2"/>"#);
+                let _ =
+                    writeln!(lines, r#"<path d="{path}" stroke="{fill}" fill="none" stroke-width="1.2"/>"#);
                 continue;
             }
             if let Some(rect) = block_rect(sym, left, top) {

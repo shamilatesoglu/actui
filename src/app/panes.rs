@@ -166,9 +166,7 @@ impl Bar {
         let span = self.len as f64;
         let start = (position.min(self.max_offset())) as f64;
         let thumb_start = (start * track / span).round().clamp(0.0, track - 1.0) as u16;
-        let thumb_end = ((start + self.viewport as f64) * track / span)
-            .round()
-            .clamp(0.0, track) as u16;
+        let thumb_end = ((start + self.viewport as f64) * track / span).round().clamp(0.0, track) as u16;
         (thumb_start, thumb_end.saturating_sub(thumb_start).max(1))
     }
 
@@ -295,11 +293,7 @@ impl Panes {
         let gaps = shown.len().saturating_sub(1) as u16;
         let mut total: u16 = widths.iter().sum::<u16>() + gaps;
         while total > avail {
-            let widest = widths
-                .iter()
-                .enumerate()
-                .max_by_key(|(_, w)| **w)
-                .map(|(i, _)| i);
+            let widest = widths.iter().enumerate().max_by_key(|(_, w)| **w).map(|(i, _)| i);
             match widest {
                 Some(i) if widths[i] > Column::MIN => {
                     widths[i] -= 1;
@@ -351,21 +345,14 @@ impl Panes {
     /// drawing, so only the panes actually up have one.
     pub fn divider_at(&self, x: u16, y: u16, body: Rect) -> Option<Divider> {
         if y == self.header_y {
-            if let Some((col, start, _)) = self
-                .edges
-                .iter()
-                .find(|(_, _, end)| x == *end || x == end + 1)
-            {
+            if let Some((col, start, _)) = self.edges.iter().find(|(_, _, end)| x == *end || x == end + 1) {
                 return Some(Divider::Column(*col, *start));
             }
         }
         if y < body.y || y >= body.bottom() {
             return None;
         }
-        self.borders
-            .iter()
-            .find(|(_, at, _)| x == *at || x + 1 == *at)
-            .map(|(divider, _, _)| *divider)
+        self.borders.iter().find(|(_, at, _)| x == *at || x + 1 == *at).map(|(divider, _, _)| *divider)
     }
 
     /// Move whatever is being dragged to the pointer. The sidebar grows to the
@@ -373,11 +360,8 @@ impl Panes {
     /// their far edge.
     pub fn drag_to(&mut self, x: u16, body: Rect, sidebar_shown: bool, steps_shown: bool) {
         let Some(dragging) = self.dragging else { return };
-        let anchor = self
-            .borders
-            .iter()
-            .find(|(divider, _, _)| *divider == dragging)
-            .map(|(_, _, anchor)| *anchor);
+        let anchor =
+            self.borders.iter().find(|(divider, _, _)| *divider == dragging).map(|(_, _, anchor)| *anchor);
         match dragging {
             Divider::Sidebar => {
                 self.sidebar = x.saturating_sub(anchor.unwrap_or(body.x)) + 1;
@@ -411,9 +395,7 @@ impl Panes {
         self.detail = self.detail.clamp(MIN_DETAIL, MAX_DETAIL.min(detail_room).max(MIN_DETAIL));
 
         let sidebar_room = body_width.saturating_sub(MIN_BODY_WIDTH + steps);
-        self.sidebar = self
-            .sidebar
-            .clamp(MIN_SIDEBAR, MAX_SIDEBAR.min(sidebar_room).max(MIN_SIDEBAR));
+        self.sidebar = self.sidebar.clamp(MIN_SIDEBAR, MAX_SIDEBAR.min(sidebar_room).max(MIN_SIDEBAR));
     }
 }
 
@@ -444,10 +426,7 @@ mod tests {
         let b = body();
         let side = b.x + panes.sidebar;
         let edge = b.right() - panes.detail;
-        panes.record_dividers(&[
-            (Divider::Sidebar, side, b.x),
-            (Divider::Detail, edge, b.right()),
-        ]);
+        panes.record_dividers(&[(Divider::Sidebar, side, b.x), (Divider::Detail, edge, b.right())]);
 
         // Either column of the border between two panes grabs it.
         assert_eq!(panes.divider_at(side, 8, b), Some(Divider::Sidebar));

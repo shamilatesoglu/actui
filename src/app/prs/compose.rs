@@ -11,13 +11,24 @@ use tui_textarea::TextArea;
 pub enum ComposeTarget {
     PrComment,
     /// A comment on diff lines, added to the pending review or posted alone.
-    LineComment { path: String, side: Side, span: LineSpan },
+    LineComment {
+        path: String,
+        side: Side,
+        span: LineSpan,
+    },
     /// A reply to a review thread; `comment_id` is the thread's first comment.
-    Reply { thread_id: String, comment_id: u64 },
+    Reply {
+        thread_id: String,
+        comment_id: u64,
+    },
     /// Rewrites a comment of the pending review; an index into its comments.
-    EditDraft { index: usize },
+    EditDraft {
+        index: usize,
+    },
     /// The message a review is submitted with.
-    ReviewBody { event: ReviewEvent },
+    ReviewBody {
+        event: ReviewEvent,
+    },
 }
 
 impl ComposeTarget {
@@ -159,11 +170,19 @@ impl App {
         } else {
             match compose.target.clone() {
                 ComposeTarget::PrComment => {
-                    self.send_from_box(ComposeTarget::PrComment, text.clone(), PrAction::Comment { body: text });
+                    self.send_from_box(
+                        ComposeTarget::PrComment,
+                        text.clone(),
+                        PrAction::Comment { body: text },
+                    );
                     Ok(())
                 }
-                ComposeTarget::LineComment { path, side, span } => self.add_draft_comment(path, side, span, text),
-                ComposeTarget::Reply { thread_id, comment_id } => self.send_reply(thread_id, comment_id, text),
+                ComposeTarget::LineComment { path, side, span } => {
+                    self.add_draft_comment(path, side, span, text)
+                }
+                ComposeTarget::Reply { thread_id, comment_id } => {
+                    self.send_reply(thread_id, comment_id, text)
+                }
                 ComposeTarget::EditDraft { index } => self.edit_draft(index, text),
                 ComposeTarget::ReviewBody { event } => self.send_review(event, text),
             }

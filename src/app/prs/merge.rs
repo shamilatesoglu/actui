@@ -57,7 +57,10 @@ impl App {
         match queue {
             QueueState::NoQueue => self.open_merge_dialog(),
             QueueState::NotQueued => {
-                self.ask_pr(PrAction::Enqueue { node_id, head_oid }, format!("Add {label} to the merge queue?"));
+                self.ask_pr(
+                    PrAction::Enqueue { node_id, head_oid },
+                    format!("Add {label} to the merge queue?"),
+                );
             }
             QueueState::Queued { .. } => {
                 self.ask_pr(PrAction::Dequeue { node_id }, format!("Remove {label} from the merge queue?"));

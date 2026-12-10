@@ -134,16 +134,9 @@ impl Github {
         // mid-session; only the static headers live on the client.
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/vnd.github+json"));
-        headers.insert(
-            "X-GitHub-Api-Version",
-            HeaderValue::from_static("2022-11-28"),
-        );
+        headers.insert("X-GitHub-Api-Version", HeaderValue::from_static("2022-11-28"));
         headers.insert(USER_AGENT, HeaderValue::from_static("actui"));
-        let client = Client::builder()
-            .default_headers(headers)
-            .gzip(true)
-            .timeout(timeout)
-            .build()?;
+        let client = Client::builder().default_headers(headers).gzip(true).timeout(timeout).build()?;
         Ok(Self {
             client,
             token: Arc::new(Mutex::new(token.to_string())),
@@ -218,12 +211,15 @@ impl Github {
         let status = resp.status();
         if status == StatusCode::FORBIDDEN || status == StatusCode::TOO_MANY_REQUESTS {
             let h = resp.headers();
-            let remaining_zero =
-                h.get("x-ratelimit-remaining").and_then(|v| v.to_str().ok()) == Some("0");
+            let remaining_zero = h.get("x-ratelimit-remaining").and_then(|v| v.to_str().ok()) == Some("0");
             let has_retry = h.contains_key("retry-after");
             // A spent GraphQL quota pauses only the PR screens, which
             // `record_rate` has seen to; the runs keep polling.
-            if rate_resource(h) == Some("graphql") && remaining_zero && !has_retry && status == StatusCode::FORBIDDEN {
+            if rate_resource(h) == Some("graphql")
+                && remaining_zero
+                && !has_retry
+                && status == StatusCode::FORBIDDEN
+            {
                 return Err(anyhow!("GraphQL rate limit reached"));
             }
             if status == StatusCode::TOO_MANY_REQUESTS || remaining_zero || has_retry {
@@ -353,11 +349,7 @@ impl Github {
     /// Repos the user owns or is an org member of (paginated, conditional on page 1).
     /// Pages come most-recently-pushed first, so reading stops once `want` repos
     /// pass `keep`; `want` 0 reads them all.
-    pub async fn list_repos(
-        &self,
-        keep: impl Fn(&Repo) -> bool,
-        want: usize,
-    ) -> Result<Cond<Vec<Repo>>> {
+    pub async fn list_repos(&self, keep: impl Fn(&Repo) -> bool, want: usize) -> Result<Cond<Vec<Repo>>> {
         let enough = |repos: &[Repo]| want > 0 && repos.iter().filter(|r| keep(r)).count() >= want;
         let q = |page: u32| {
             vec![
@@ -368,10 +360,7 @@ impl Github {
             ]
         };
         // Page 1 drives the conditional check; if unchanged, assume the set is too.
-        let first: Vec<Repo> = match self
-            .cond_get("repos:1", format!("{API}/user/repos"), &q(1))
-            .await?
-        {
+        let first: Vec<Repo> = match self.cond_get("repos:1", format!("{API}/user/repos"), &q(1)).await? {
             Cond::NotModified => return Ok(Cond::NotModified),
             Cond::Modified(v) => v,
         };
@@ -411,10 +400,7 @@ impl Github {
         // different responses, and would otherwise fight over one ETag.
         let key = format!("runs:{full_name}:{per_page}");
         let url = format!("{API}/repos/{full_name}/actions/runs");
-        match self
-            .cond_get::<Resp>(&key, url, &[("per_page", per_page.to_string())])
-            .await?
-        {
+        match self.cond_get::<Resp>(&key, url, &[("per_page", per_page.to_string())]).await? {
             Cond::Modified(r) => Ok(Cond::Modified(r.workflow_runs)),
             Cond::NotModified => Ok(Cond::NotModified),
         }
@@ -437,10 +423,7 @@ impl Github {
         }
         let key = format!("wfruns:{workflow_id}:{per_page}");
         let url = format!("{API}/repos/{full_name}/actions/workflows/{workflow_id}/runs");
-        let query = [
-            ("status", "success".to_string()),
-            ("per_page", per_page.to_string()),
-        ];
+        let query = [("status", "success".to_string()), ("per_page", per_page.to_string())];
         match self.cond_get::<Resp>(&key, url, &query).await? {
             Cond::Modified(r) => Ok(Cond::Modified(r.workflow_runs)),
             Cond::NotModified => Ok(Cond::NotModified),
@@ -492,13 +475,8 @@ impl Github {
         let resp = self
             .send(
                 self.client
-                    .post(format!(
-                        "{API}/repos/{full_name}/actions/workflows/{workflow_id}/dispatches"
-                    ))
-                    .json(&Body {
-                        r#ref: git_ref.to_string(),
-                        inputs,
-                    }),
+                    .post(format!("{API}/repos/{full_name}/actions/workflows/{workflow_id}/dispatches"))
+                    .json(&Body { r#ref: git_ref.to_string(), inputs }),
             )
             .await?;
         check(resp).await
@@ -506,12 +484,7 @@ impl Github {
 
     /// Inspect a workflow's YAML for its `workflow_dispatch` inputs so the UI
     /// can render a typed form instead of asking for raw JSON.
-    pub async fn workflow_inputs(
-        &self,
-        full_name: &str,
-        path: &str,
-        git_ref: &str,
-    ) -> Result<WfDispatch> {
+    pub async fn workflow_inputs(&self, full_name: &str, path: &str, git_ref: &str) -> Result<WfDispatch> {
         #[derive(Deserialize)]
         struct Contents {
             content: String,
@@ -530,9 +503,8 @@ impl Github {
         }
         use base64::Engine;
         let cleaned: String = c.content.split_whitespace().collect();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(cleaned)
-            .context("decoding workflow file")?;
+        let bytes =
+            base64::engine::general_purpose::STANDARD.decode(cleaned).context("decoding workflow file")?;
         let text = String::from_utf8_lossy(&bytes);
         Ok(parse_dispatch(&text))
     }
@@ -553,9 +525,9 @@ impl Github {
 
     pub async fn rerun_failed(&self, full_name: &str, run_id: u64) -> Result<()> {
         let resp = self
-            .send(self.client.post(format!(
-                "{API}/repos/{full_name}/actions/runs/{run_id}/rerun-failed-jobs"
-            )))
+            .send(
+                self.client.post(format!("{API}/repos/{full_name}/actions/runs/{run_id}/rerun-failed-jobs")),
+            )
             .await?;
         check(resp).await
     }
@@ -577,15 +549,11 @@ impl Github {
     }
 
     /// Environments whose deployment is gated, awaiting a required reviewer.
-    pub async fn pending_deployments(
-        &self,
-        full_name: &str,
-        run_id: u64,
-    ) -> Result<Vec<PendingDeployment>> {
+    pub async fn pending_deployments(&self, full_name: &str, run_id: u64) -> Result<Vec<PendingDeployment>> {
         let resp = self
-            .send(self.client.get(format!(
-                "{API}/repos/{full_name}/actions/runs/{run_id}/pending_deployments"
-            )))
+            .send(
+                self.client.get(format!("{API}/repos/{full_name}/actions/runs/{run_id}/pending_deployments")),
+            )
             .await?;
         let items: Vec<PendingDeployment> = ensure_ok(resp).await?.json().await?;
         Ok(items)
@@ -609,9 +577,7 @@ impl Github {
         let resp = self
             .send(
                 self.client
-                    .post(format!(
-                        "{API}/repos/{full_name}/actions/runs/{run_id}/pending_deployments"
-                    ))
+                    .post(format!("{API}/repos/{full_name}/actions/runs/{run_id}/pending_deployments"))
                     .json(&Body { environment_ids: env_ids, state, comment }),
             )
             .await?;
@@ -691,11 +657,7 @@ impl Github {
             runners: Vec<Runner>,
         }
         let resp = self
-            .send(
-                self.client
-                    .get(format!("{API}/orgs/{org}/actions/runners"))
-                    .query(&[("per_page", "100")]),
-            )
+            .send(self.client.get(format!("{API}/orgs/{org}/actions/runners")).query(&[("per_page", "100")]))
             .await?;
         let resp: Resp = ensure_ok(resp).await?.json().await?;
         Ok(resp.runners)
@@ -713,19 +675,12 @@ impl Github {
         let url = format!("{API}/repos/{full_name}/actions/runners");
         match self.cond_get::<Resp>(&key, url, &[("per_page", "100".to_string())]).await? {
             Cond::Modified(resp) => {
-                self.repo_runners_cache
-                    .lock()
-                    .unwrap()
-                    .insert(full_name.to_string(), resp.runners.clone());
+                self.repo_runners_cache.lock().unwrap().insert(full_name.to_string(), resp.runners.clone());
                 Ok(resp.runners)
             }
-            Cond::NotModified => Ok(self
-                .repo_runners_cache
-                .lock()
-                .unwrap()
-                .get(full_name)
-                .cloned()
-                .unwrap_or_default()),
+            Cond::NotModified => {
+                Ok(self.repo_runners_cache.lock().unwrap().get(full_name).cloned().unwrap_or_default())
+            }
         }
     }
 
@@ -736,24 +691,14 @@ impl Github {
     pub async fn tags(&self, full_name: &str) -> Result<Vec<Tag>> {
         let key = format!("tags:{full_name}");
         let url = format!("{API}/repos/{full_name}/tags");
-        match self
-            .cond_get::<Vec<Tag>>(&key, url, &[("per_page", "100".to_string())])
-            .await?
-        {
+        match self.cond_get::<Vec<Tag>>(&key, url, &[("per_page", "100".to_string())]).await? {
             Cond::Modified(tags) => {
-                self.tags_cache
-                    .lock()
-                    .unwrap()
-                    .insert(full_name.to_string(), tags.clone());
+                self.tags_cache.lock().unwrap().insert(full_name.to_string(), tags.clone());
                 Ok(tags)
             }
-            Cond::NotModified => Ok(self
-                .tags_cache
-                .lock()
-                .unwrap()
-                .get(full_name)
-                .cloned()
-                .unwrap_or_default()),
+            Cond::NotModified => {
+                Ok(self.tags_cache.lock().unwrap().get(full_name).cloned().unwrap_or_default())
+            }
         }
     }
 
@@ -761,9 +706,7 @@ impl Github {
     /// doesn't exist and when it carries no release; here that is an ordinary
     /// "there isn't one" rather than a failure.
     pub async fn release_by_tag(&self, full_name: &str, tag: &str) -> Result<Option<Release>> {
-        let resp = self
-            .send(self.client.get(format!("{API}/repos/{full_name}/releases/tags/{tag}")))
-            .await?;
+        let resp = self.send(self.client.get(format!("{API}/repos/{full_name}/releases/tags/{tag}"))).await?;
         if resp.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -814,9 +757,7 @@ impl Github {
 
     /// One run by id, for a run that is not on the runs list.
     pub async fn workflow_run(&self, repo: &str, run_id: u64) -> Result<Run> {
-        let resp = self
-            .send(self.client.get(format!("{API}/repos/{repo}/actions/runs/{run_id}")))
-            .await?;
+        let resp = self.send(self.client.get(format!("{API}/repos/{repo}/actions/runs/{run_id}"))).await?;
         Ok(ensure_ok(resp).await?.json().await?)
     }
 
@@ -853,16 +794,18 @@ impl Github {
     /// distils from a job's output (the red boxes shown on a PR). `check_run_url`
     /// is the job's own `check_run_url`; the annotations hang off `…/annotations`.
     pub async fn annotations(&self, check_run_url: &str) -> Result<Vec<Annotation>> {
-        let resp = self
-            .send(self.client.get(format!("{check_run_url}/annotations")))
-            .await?;
+        let resp = self.send(self.client.get(format!("{check_run_url}/annotations"))).await?;
         Ok(ensure_ok(resp).await?.json().await?)
     }
 
     /// Plain-text logs for a single job (follows the redirect to the log blob).
     pub async fn job_logs(&self, full_name: &str, job_id: u64) -> Result<String> {
         let resp = self
-            .send(self.client.get(format!("{API}/repos/{full_name}/actions/jobs/{job_id}/logs")).timeout(DOWNLOAD_TIMEOUT))
+            .send(
+                self.client
+                    .get(format!("{API}/repos/{full_name}/actions/jobs/{job_id}/logs"))
+                    .timeout(DOWNLOAD_TIMEOUT),
+            )
             .await?;
         Ok(ensure_ok(resp).await?.text().await?)
     }
@@ -922,9 +865,7 @@ fn backoff_secs(retry_after: Option<&str>, reset_epoch: Option<&str>, now_epoch:
     retry_after
         .and_then(|s| s.parse::<u64>().ok())
         .or_else(|| {
-            reset_epoch
-                .and_then(|s| s.parse::<u64>().ok())
-                .map(|reset| reset.saturating_sub(now_epoch))
+            reset_epoch.and_then(|s| s.parse::<u64>().ok()).map(|reset| reset.saturating_sub(now_epoch))
         })
         .unwrap_or(60)
         .clamp(1, 3600)
@@ -996,10 +937,7 @@ fn parse_dispatch(text: &str) -> WfDispatch {
     // (its `.as_mapping()` is None → empty input set).
     let wd: Option<&Value> = match on {
         Value::String(s) => (s == "workflow_dispatch").then_some(on),
-        Value::Sequence(seq) => seq
-            .iter()
-            .any(|v| v.as_str() == Some("workflow_dispatch"))
-            .then_some(on),
+        Value::Sequence(seq) => seq.iter().any(|v| v.as_str() == Some("workflow_dispatch")).then_some(on),
         Value::Mapping(m) => match m.get("workflow_dispatch") {
             Some(v) => Some(v),
             None => return WfDispatch::NotDispatchable,
@@ -1299,10 +1237,7 @@ fn tags_at(tags: &[Tag], sha: &str) -> Vec<String> {
     if sha.is_empty() {
         return Vec::new();
     }
-    tags.iter()
-        .filter(|t| t.commit.sha == sha)
-        .map(|t| t.name.clone())
-        .collect()
+    tags.iter().filter(|t| t.commit.sha == sha).map(|t| t.name.clone()).collect()
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1355,8 +1290,7 @@ impl Run {
     /// has housekept since has lost its finish time, and a year-long "duration"
     /// says less than nothing.
     pub fn duration_secs(&self) -> Option<i64> {
-        self.updated_at_is_finish()
-            .then(|| (self.updated_at - self.started_at()).num_seconds().max(0))
+        self.updated_at_is_finish().then(|| (self.updated_at - self.started_at()).num_seconds().max(0))
     }
 
     /// When the run last did anything: finished, or was last seen going. Once
@@ -1395,8 +1329,7 @@ impl Run {
     /// (`action_required`) or an environment deployment review (`waiting`).
     pub fn needs_approval(&self) -> bool {
         matches!(self.status.as_str(), "waiting" | "action_required")
-            || (self.status == "completed"
-                && self.conclusion.as_deref() == Some("action_required"))
+            || (self.status == "completed" && self.conclusion.as_deref() == Some("action_required"))
     }
 
     pub fn title(&self) -> &str {
@@ -1512,15 +1445,8 @@ jobs: {}
 
     #[test]
     fn finds_the_tags_sitting_on_a_commit() {
-        let tag = |name: &str, sha: &str| Tag {
-            name: name.into(),
-            commit: TagCommit { sha: sha.into() },
-        };
-        let tags = [
-            tag("v0.4.0", "a1b2c3d"),
-            tag("latest", "a1b2c3d"),
-            tag("v0.3.9", "9f8e7d6"),
-        ];
+        let tag = |name: &str, sha: &str| Tag { name: name.into(), commit: TagCommit { sha: sha.into() } };
+        let tags = [tag("v0.4.0", "a1b2c3d"), tag("latest", "a1b2c3d"), tag("v0.3.9", "9f8e7d6")];
         // A commit can carry more than one tag; both are offered, in repo order.
         assert_eq!(tags_at(&tags, "a1b2c3d"), ["v0.4.0", "latest"]);
         assert_eq!(tags_at(&tags, "9f8e7d6"), ["v0.3.9"]);
@@ -1543,12 +1469,10 @@ jobs: {}
         assert!(!r.prerelease);
 
         // A release named after its own tag would just say it twice.
-        let same: Release =
-            serde_json::from_str(r#"{"tag_name":"v1","name":"v1","html_url":"u"}"#).unwrap();
+        let same: Release = serde_json::from_str(r#"{"tag_name":"v1","name":"v1","html_url":"u"}"#).unwrap();
         assert_eq!(same.title(), None);
         // GitHub sends `null` for an unnamed release.
-        let none: Release =
-            serde_json::from_str(r#"{"tag_name":"v1","name":null,"html_url":"u"}"#).unwrap();
+        let none: Release = serde_json::from_str(r#"{"tag_name":"v1","name":null,"html_url":"u"}"#).unwrap();
         assert_eq!(none.title(), None);
     }
 

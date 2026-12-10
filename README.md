@@ -80,6 +80,11 @@ include             = []      # only repos whose name contains one of these
 exclude             = []      # skip repos whose name contains one of these
 ```
 
+A key actui doesn't know is skipped and listed under `E`, with the setting it
+likely misspells if one is within two edits of it. A file that isn't valid TOML,
+or a value of the wrong type, loads every setting at its default and is listed
+under `E` with its line.
+
 With `theme = "auto"`, colors follow the terminal window actui is running in,
 including light/dark theme changes. Selected rows use a contrasting text and
 background pair; if the terminal cannot report its colors, selection uses its

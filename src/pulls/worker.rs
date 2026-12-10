@@ -47,7 +47,8 @@ pub fn run_command(cmd: PrCommand, gh: &Github, tx: &UnboundedSender<DataMsg>) {
                         .delete_branch(&pr.repo, &branch)
                         .await
                         .map_err(|e| format!("Merged, but deleting the branch failed: {e}"));
-                    let _ = tx.send(DataMsg::Pr(PrMsg::ActDone { pr, kind: PrActionKind::DeleteBranch, result }));
+                    let _ =
+                        tx.send(DataMsg::Pr(PrMsg::ActDone { pr, kind: PrActionKind::DeleteBranch, result }));
                 }
             });
         }

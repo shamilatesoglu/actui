@@ -568,7 +568,8 @@ impl App {
         }
         // Text sent from a box is safe once posted. Refused, it goes back in a
         // box: now if its PR is open, or when it opens next.
-        let answered = matches!(self.prs.outbox.get(&pr), Some(Outbox::Sending(s)) if s.target.sends() == Some(kind));
+        let answered =
+            matches!(self.prs.outbox.get(&pr), Some(Outbox::Sending(s)) if s.target.sends() == Some(kind));
         if answered {
             if let (Some(Outbox::Sending(sent)), Err(_)) = (self.prs.outbox.remove(&pr), &result) {
                 self.prs.outbox.insert(pr.clone(), Outbox::Refused(sent));
@@ -757,7 +758,11 @@ mod tests {
     fn a_late_failure_for_an_earlier_jump_leaves_the_current_one_alone() {
         let mut app = app_on_a_pr_with_a_run_check();
         edit_detail(&mut app, |d| {
-            let second = Check { name: "Lint".into(), state: CheckState::Passed, target: CheckTarget::ActionsRun { run_id: 556 } };
+            let second = Check {
+                name: "Lint".into(),
+                state: CheckState::Passed,
+                target: CheckTarget::ActionsRun { run_id: 556 },
+            };
             d.checks.push(second);
         });
         press(&mut app, KeyCode::Enter);
@@ -914,7 +919,11 @@ mod tests {
         ));
         app.pending.clear();
 
-        app.apply(DataMsg::Pr(PrMsg::ActDone { pr, kind: PrActionKind::Comment, result: Err("boom".into()) }));
+        app.apply(DataMsg::Pr(PrMsg::ActDone {
+            pr,
+            kind: PrActionKind::Comment,
+            result: Err("boom".into()),
+        }));
         let view = app.prs.open.as_ref().unwrap();
         assert_eq!(view.compose.as_ref().map(|c| c.text()).as_deref(), Some("hello"));
         assert!(app.prs.outbox.is_empty());
@@ -943,7 +952,11 @@ mod tests {
         assert!(app.prs.open.is_none(), "back on the list");
         assert_eq!(app.prs.unsent_count(), 1, "the quit question counts it while it is out");
 
-        app.apply(DataMsg::Pr(PrMsg::ActDone { pr, kind: PrActionKind::Comment, result: Err("boom".into()) }));
+        app.apply(DataMsg::Pr(PrMsg::ActDone {
+            pr,
+            kind: PrActionKind::Comment,
+            result: Err("boom".into()),
+        }));
         assert!(app.status_msg.as_ref().is_some_and(|(m, err, _)| m.contains("boom") && *err));
         assert_eq!(app.prs.unsent_count(), 1, "and keeps counting it once refused");
 
@@ -1066,7 +1079,10 @@ mod tests {
         edit_detail(&mut app, |d| d.draft = true);
         app.pending.clear();
         press(&mut app, KeyCode::Char('D'));
-        assert_eq!(app.pending_action.as_ref().map(|a| a.prompt()).as_deref(), Some("Mark ready for review?"));
+        assert_eq!(
+            app.pending_action.as_ref().map(|a| a.prompt()).as_deref(),
+            Some("Mark ready for review?")
+        );
     }
 
     #[test]
@@ -1079,7 +1095,10 @@ mod tests {
 
         edit_detail(&mut app, |d| d.merge_status = MergeStatus::Behind);
         press(&mut app, KeyCode::Char('u'));
-        assert_eq!(app.pending_action.as_ref().map(|a| a.prompt()).as_deref(), Some("Update branch from release?"));
+        assert_eq!(
+            app.pending_action.as_ref().map(|a| a.prompt()).as_deref(),
+            Some("Update branch from release?")
+        );
         press(&mut app, KeyCode::Char('y'));
         assert!(matches!(
             &app.pending[..],
@@ -1214,11 +1233,17 @@ mod tests {
         let pr = app.prs.open.as_ref().unwrap().pr.clone();
         app.prs.open = None;
         app.apply(DataMsg::Pr(PrMsg::ActDone { pr: pr.clone(), kind: PrActionKind::Merge, result: Ok(()) }));
-        assert!(matches!(&app.pending[..], [Command::Pr(PrCommand::FetchList)]), "the list drops the merged PR");
+        assert!(
+            matches!(&app.pending[..], [Command::Pr(PrCommand::FetchList)]),
+            "the list drops the merged PR"
+        );
         app.pending.clear();
         let result = Err("Merged, but deleting the branch failed: GitHub API 403 Forbidden: no".to_string());
         app.apply(DataMsg::Pr(PrMsg::ActDone { pr, kind: PrActionKind::DeleteBranch, result }));
-        assert!(app.status_msg.as_ref().is_some_and(|(m, err, _)| m.contains("deleting the branch failed") && *err));
+        assert!(app
+            .status_msg
+            .as_ref()
+            .is_some_and(|(m, err, _)| m.contains("deleting the branch failed") && *err));
         assert!(app.pending.is_empty());
     }
 
@@ -1300,7 +1325,10 @@ mod tests {
             kind: PrActionKind::Merge,
             result: Err("Head branch was modified".into()),
         }));
-        assert!(app.status_msg.as_ref().is_some_and(|(m, err, _)| m.contains("Head branch was modified") && *err));
+        assert!(app
+            .status_msg
+            .as_ref()
+            .is_some_and(|(m, err, _)| m.contains("Head branch was modified") && *err));
         assert!(matches!(&app.pending[..], [Command::Pr(PrCommand::FetchDetail { .. })]));
     }
 
@@ -1308,7 +1336,10 @@ mod tests {
     fn the_pr_list_is_read_once_the_user_is_known() {
         let mut app = App::new(&crate::config::Config::default());
         app.apply(DataMsg::User("ana".into()));
-        assert!(matches!(&app.pending[..], [Command::Pr(PrCommand::FetchList)]), "the tab's count shows at once");
+        assert!(
+            matches!(&app.pending[..], [Command::Pr(PrCommand::FetchList)]),
+            "the tab's count shows at once"
+        );
     }
 
     #[test]
@@ -1392,8 +1423,15 @@ mod tests {
     fn with_draft(app: &mut App) {
         use crate::pulls::model::{DraftComment, LineSpan, Side};
         let pr = app.prs.open.as_ref().unwrap().pr.clone();
-        let comment = DraftComment { path: "a.rs".into(), side: Side::Right, span: LineSpan::One(1), body: "why?".into() };
-        app.prs.drafts.insert(pr, PendingReview { head_oid: "abc".into(), comments: vec![comment], replies: vec![] });
+        let comment = DraftComment {
+            path: "a.rs".into(),
+            side: Side::Right,
+            span: LineSpan::One(1),
+            body: "why?".into(),
+        };
+        app.prs
+            .drafts
+            .insert(pr, PendingReview { head_oid: "abc".into(), comments: vec![comment], replies: vec![] });
     }
 
     #[test]

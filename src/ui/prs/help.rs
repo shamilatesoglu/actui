@@ -31,10 +31,7 @@ pub(in crate::ui) fn pr_sections() -> Vec<Section> {
                 ("Esc / Bksp", "back to the list"),
             ],
         ),
-        ("Overview", vec![
-            ("J / K", "pick a check"),
-            ("⏎", "an Actions check: its run · else its page"),
-        ]),
+        ("Overview", vec![("J / K", "pick a check"), ("⏎", "an Actions check: its run · else its page")]),
         ("Conversation", vec![("⏎", "every review thread, outdated ones too")]),
         (
             "Files",

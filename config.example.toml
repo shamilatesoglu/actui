@@ -5,12 +5,19 @@
 refresh_secs        = 60
 # focused poll of just the SELECTED run's jobs, while it's still running
 active_refresh_secs = 15
+# poll of just the run behind an open live steps view, so its steps keep up
+live_refresh_secs   = 2   # clamped to 1–10
 runs_per_repo       = 15  # recent runs pulled per repo, across the sweep
 scoped_runs         = 100 # …and for the one repo the sidebar is scoped to,
                           # where you're reading its history (max 100)
-concurrency         = 3   # repos fetched in parallel (kept low to avoid bursts)
+concurrency         = 10  # repos fetched in parallel
 max_repos           = 60  # cap, from most-recently-pushed repos (0 = no cap)
 skip_archived       = true # ignore archived repos
+
+# When a run finishes: a desktop notification (none in a build with
+# --no-default-features) and the terminal bell.
+notify = true
+bell   = true
 
 # Match the colors of the terminal actui opens in, including theme changes.
 theme = "auto"         # or "dark" / "light" for a fixed palette

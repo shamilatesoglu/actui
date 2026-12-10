@@ -58,7 +58,8 @@ fn a_pr_with_a_draft_is_marked_in_the_list() {
     use crate::pulls::model::{DraftComment, LineSpan, PrRef, Side};
     let mut app = prs_app();
     assert!(!screen(&mut app, 140, 24).contains('✎'));
-    let comment = DraftComment { path: "a.rs".into(), side: Side::Right, span: LineSpan::One(1), body: "why?".into() };
+    let comment =
+        DraftComment { path: "a.rs".into(), side: Side::Right, span: LineSpan::One(1), body: "why?".into() };
     let review = PendingReview { head_oid: "abc".into(), comments: vec![comment], replies: vec![] };
     app.prs.drafts.insert(PrRef { repo: "org/api".into(), number: 7 }, review);
     let out = screen(&mut app, 140, 24);
@@ -331,10 +332,16 @@ fn the_footer_names_the_queue_key_by_what_it_does() {
     app.handle_key(KeyEvent::from(KeyCode::Enter));
     let pr = app.prs.open.as_ref().unwrap().pr.clone();
     let mut detail = pr_detail();
-    for (queue, hint) in [(QueueState::NotQueued, "m queue"), (QueueState::Queued { position: 1 }, "m unqueue")] {
+    for (queue, hint) in
+        [(QueueState::NotQueued, "m queue"), (QueueState::Queued { position: 1 }, "m unqueue")]
+    {
         detail.queue = queue;
         let request = app.fresh_detail_request();
-        app.apply(DataMsg::Pr(PrMsg::Detail { request, pr: pr.clone(), result: Ok(Box::new(detail.clone())) }));
+        app.apply(DataMsg::Pr(PrMsg::Detail {
+            request,
+            pr: pr.clone(),
+            result: Ok(Box::new(detail.clone())),
+        }));
         assert!(screen(&mut app, 200, 24).contains(hint), "{hint}");
     }
     detail.queue = QueueState::NoQueue;
@@ -484,7 +491,9 @@ fn a_file_without_a_patch_says_so() {
     assert!(screen(&mut app, 160, 24).contains("GitHub doesn't send this diff"));
     app.pending.clear();
     press(&mut app, KeyCode::Char('o'));
-    assert!(matches!(&app.pending[..], [Command::OpenUrl(u)] if u == "https://github.com/org/api/pull/7/files"));
+    assert!(
+        matches!(&app.pending[..], [Command::OpenUrl(u)] if u == "https://github.com/org/api/pull/7/files")
+    );
 }
 
 #[test]
@@ -644,9 +653,8 @@ fn files_are_read_again_only_on_their_tab_or_on_r() {
     let mut app = prs_app();
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Tab);
-    let fetches = |app: &App| {
-        app.pending.iter().filter(|c| matches!(c, Command::Pr(PrCommand::FetchFiles(_)))).count()
-    };
+    let fetches =
+        |app: &App| app.pending.iter().filter(|c| matches!(c, Command::Pr(PrCommand::FetchFiles(_)))).count();
     assert_eq!(fetches(&app), 1);
     // Away and back while the first read is still out: no second one.
     press(&mut app, KeyCode::Tab);
@@ -830,7 +838,8 @@ fn the_verdict_picker_warns_when_the_branch_moved_under_the_review() {
 fn a_refresh_keeps_the_open_diff_on_its_file_and_the_count_right() {
     use crossterm::event::KeyCode;
     let patch = "@@ -1,4 +1,4 @@\n a\n b\n c\n-d\n+e";
-    let mut app = files_app(vec![pr_file("one.rs", Some("@@ -1 +1 @@\n-x\n+y")), pr_file("two.rs", Some(patch))]);
+    let mut app =
+        files_app(vec![pr_file("one.rs", Some("@@ -1 +1 @@\n-x\n+y")), pr_file("two.rs", Some(patch))]);
     press(&mut app, KeyCode::Char('j'));
     press(&mut app, KeyCode::Enter);
     press(&mut app, KeyCode::Char('j'));
@@ -862,7 +871,11 @@ fn rows_in_one_buffer(lines: &[Line], width: u16) -> usize {
     let most: usize = lines.iter().map(|l| 2 * l.width().div_ceil(width as usize) + 1).sum();
     let area = Rect::new(0, 0, width, most.min(u16::MAX as usize) as u16);
     let mut buf = ratatui::buffer::Buffer::empty(area);
-    ratatui::widgets::Widget::render(Paragraph::new(lines.to_vec()).wrap(Wrap { trim: false }), area, &mut buf);
+    ratatui::widgets::Widget::render(
+        Paragraph::new(lines.to_vec()).wrap(Wrap { trim: false }),
+        area,
+        &mut buf,
+    );
     (0..area.height)
         .rev()
         .find(|&y| (0..width).any(|x| buf[(x, y)].symbol() != " "))

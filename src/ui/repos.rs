@@ -29,9 +29,11 @@ pub(super) fn draw_repos(f: &mut Frame, app: &mut App, area: Rect) {
 
     let (lines, fetching): (Vec<_>, Vec<bool>) = lines.into_iter().unzip();
     let items: Vec<ListItem> = lines.into_iter().map(|(l, _)| ListItem::new(l)).collect();
-    let list = List::new(items)
-        .highlight_style(select_style(focused))
-        .highlight_symbol(if focused { "▌" } else { " " });
+    let list = List::new(items).highlight_style(select_style(focused)).highlight_symbol(if focused {
+        "▌"
+    } else {
+        " "
+    });
     f.render_stateful_widget(list, content, &mut app.repos.state);
     fade_rows(f, content, app.repos.state.offset(), app.repos.state.selected(), &fetching);
 
@@ -58,11 +60,7 @@ fn rollup(
     spin: &str,
 ) -> Vec<Span<'static>> {
     let mut right = Vec::new();
-    let counts = [
-        (spin, running, Color::Yellow),
-        ("○", queued, Color::Cyan),
-        ("●", failed, red()),
-    ];
+    let counts = [(spin, running, Color::Yellow), ("○", queued, Color::Cyan), ("●", failed, red())];
     for (icon, n, color) in counts {
         if n > 0 {
             right.push(Span::styled(format!("{icon} {n} "), Style::default().fg(color)));

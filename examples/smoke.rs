@@ -24,9 +24,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(github::Cond::Modified(runs)) => {
                 total_runs += runs.len();
                 if failed.is_none() {
-                    if let Some(run) =
-                        runs.iter().find(|run| run.state() == github::RunState::Failure)
-                    {
+                    if let Some(run) = runs.iter().find(|run| run.state() == github::RunState::Failure) {
                         failed = Some((r.full_name.clone(), run.id));
                     }
                 }

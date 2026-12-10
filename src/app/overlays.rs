@@ -28,19 +28,45 @@ impl HelpPage {
 }
 
 pub enum PendingAction {
-    Cancel { repo: String, run_id: u64, label: String },
-    Rerun { repo: String, run_id: u64, label: String },
-    RerunFailed { repo: String, run_id: u64, label: String },
-    RerunJob { repo: String, job_id: u64, label: String },
-    Approve { repo: String, run_id: u64, label: String },
+    Cancel {
+        repo: String,
+        run_id: u64,
+        label: String,
+    },
+    Rerun {
+        repo: String,
+        run_id: u64,
+        label: String,
+    },
+    RerunFailed {
+        repo: String,
+        run_id: u64,
+        label: String,
+    },
+    RerunJob {
+        repo: String,
+        job_id: u64,
+        label: String,
+    },
+    Approve {
+        repo: String,
+        run_id: u64,
+        label: String,
+    },
     /// A change to a PR; `label` is the question.
-    Pr { pr: PrRef, action: PrAction, label: String },
+    Pr {
+        pr: PrRef,
+        action: PrAction,
+        label: String,
+    },
     /// Throw away what was typed in the comment box.
     DiscardCompose,
     /// Drop the draft selected in the pending-review panel.
     DropDraft,
     /// Quit although `unsent` pieces of review text would be lost.
-    Quit { unsent: usize },
+    Quit {
+        unsent: usize,
+    },
 }
 
 impl PendingAction {
@@ -61,7 +87,6 @@ impl PendingAction {
         }
     }
 }
-
 
 /// Browser over a run's artifacts (open with `A`).
 pub struct ArtifactsView {
@@ -201,12 +226,7 @@ impl AnnotationsView {
     }
     /// Whether the annotations span more than one job (drives showing job tags).
     pub fn multi_job(&self) -> bool {
-        self.items
-            .iter()
-            .map(|i| i.job_id)
-            .collect::<HashSet<_>>()
-            .len()
-            > 1
+        self.items.iter().map(|i| i.job_id).collect::<HashSet<_>>().len() > 1
     }
 }
 
@@ -296,7 +316,11 @@ pub enum RunnerRow {
     /// A standalone note (e.g. the missing-scope hint).
     Note(String),
     /// An owner header with a trailing detail (count, "no runners", or an error).
-    Header { owner: String, detail: String, detail_err: bool },
+    Header {
+        owner: String,
+        detail: String,
+        detail_err: bool,
+    },
     /// The repo the runners below it are registered to, under its owner.
     RepoHeader(String),
     Runner {
@@ -362,8 +386,7 @@ impl RunnersView {
         let mut asked = groups.iter().filter(|g| !matches!(g.org, OrgRunners::NotAsked)).peekable();
         if asked.peek().is_some() && asked.all(|g| matches!(g.org, OrgRunners::Failed(_))) {
             rows.push(RunnerRow::Note(
-                "Listing org runners needs the admin:org scope. Run:  gh auth refresh -s admin:org"
-                    .into(),
+                "Listing org runners needs the admin:org scope. Run:  gh auth refresh -s admin:org".into(),
             ));
         }
         for g in &groups {
@@ -402,12 +425,7 @@ impl RunnersView {
 
     /// Indices of the selectable (runner) rows, in display order.
     fn runner_indices(&self) -> Vec<usize> {
-        self.rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.is_runner())
-            .map(|(i, _)| i)
-            .collect()
+        self.rows.iter().enumerate().filter(|(_, r)| r.is_runner()).map(|(i, _)| i).collect()
     }
 
     /// Move the cursor by `delta` runner rows, skipping headers/notes.
@@ -539,12 +557,7 @@ impl DispatchField {
             WfInputKind::Number => FieldKind::Text { value: i.default, numeric: true },
             WfInputKind::Text => FieldKind::Text { value: i.default, numeric: false },
         };
-        Self {
-            name: i.name,
-            description: i.description,
-            required: i.required,
-            kind,
-        }
+        Self { name: i.name, description: i.description, required: i.required, kind }
     }
 
     /// The value to submit for this field.
@@ -569,9 +582,9 @@ pub struct DispatchState {
     pub workflow_id: u64,
     pub workflow_path: String,
     pub fields: Vec<DispatchField>,
-    pub loaded: bool,      // inputs fetched
+    pub loaded: bool,       // inputs fetched
     pub dispatchable: bool, // has a workflow_dispatch trigger
-    pub field_idx: usize,  // 0 = ref, 1..=fields.len() = inputs
+    pub field_idx: usize,   // 0 = ref, 1..=fields.len() = inputs
 }
 
 impl DispatchState {

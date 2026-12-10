@@ -47,7 +47,8 @@ pub(super) fn draw_files(
         [area, Rect::default(), area]
     } else {
         let list_width = (area.width / 3).min(LIST_WIDTH);
-        Layout::horizontal([Constraint::Length(list_width), Constraint::Length(2), Constraint::Min(0)]).areas(area)
+        Layout::horizontal([Constraint::Length(list_width), Constraint::Length(2), Constraint::Min(0)])
+            .areas(area)
     };
     let open = diff.is_some();
     if !(compact && open) {
@@ -59,10 +60,16 @@ pub(super) fn draw_files(
     match (&file.patch, diff) {
         (None, _) => {
             let text = no_patch_text(file);
-            f.render_widget(Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: false }), right);
+            f.render_widget(
+                Paragraph::new(text).style(Style::default().fg(dim())).wrap(Wrap { trim: false }),
+                right,
+            );
         }
         (Some(_), None) => {
-            let line = Line::styled(format!("{}  Enter opens the diff", file.display_path()), Style::default().fg(dim()));
+            let line = Line::styled(
+                format!("{}  Enter opens the diff", file.display_path()),
+                Style::default().fg(dim()),
+            );
             f.render_widget(Paragraph::new(line), right);
         }
         (Some(_), Some(diff)) => draw_diff(f, diff, file, drafts, right),
@@ -73,10 +80,14 @@ pub(super) fn draw_files(
 fn no_patch_text(file: &PrFile) -> String {
     let untouched = file.additions == 0 && file.deletions == 0;
     match (&file.previous_path, file.status) {
-        (Some(old), FileStatus::Renamed) if untouched => format!("Renamed from {old} with no content changes."),
+        (Some(old), FileStatus::Renamed) if untouched => {
+            format!("Renamed from {old} with no content changes.")
+        }
         (Some(old), FileStatus::Copied) if untouched => format!("Copied from {old} with no content changes."),
-        _ => "GitHub doesn't send this diff (binary, too large, or no text changes). o opens it on github.com."
-            .to_string(),
+        _ => {
+            "GitHub doesn't send this diff (binary, too large, or no text changes). o opens it on github.com."
+                .to_string()
+        }
     }
 }
 

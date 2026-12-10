@@ -11,9 +11,19 @@ use std::collections::{HashMap, HashSet};
 pub enum DiffLine {
     /// An `@@ -a,b +c,d @@` header, whole.
     Hunk(String),
-    Context { old: u32, new: u32, text: String },
-    Added { new: u32, text: String },
-    Removed { old: u32, text: String },
+    Context {
+        old: u32,
+        new: u32,
+        text: String,
+    },
+    Added {
+        new: u32,
+        text: String,
+    },
+    Removed {
+        old: u32,
+        text: String,
+    },
     /// `\ No newline at end of file`.
     NoNewline,
 }
@@ -45,9 +55,8 @@ const NO_NEWLINE: &str = "\\ No newline at end of file";
 /// The starting old and new line numbers of an `@@ -a,b +c,d @@` header.
 fn hunk_start(header: &str) -> Option<(u32, u32)> {
     let mut parts = header.strip_prefix("@@ ")?.split_whitespace();
-    let first = |part: &str, sign: char| -> Option<u32> {
-        part.strip_prefix(sign)?.split(',').next()?.parse().ok()
-    };
+    let first =
+        |part: &str, sign: char| -> Option<u32> { part.strip_prefix(sign)?.split(',').next()?.parse().ok() };
     Some((first(parts.next()?, '-')?, first(parts.next()?, '+')?))
 }
 
@@ -136,11 +145,7 @@ pub fn range_span(lines: &[DiffLine], a: usize, b: usize) -> Result<(Side, LineS
 /// Which diff rows carry draft comments: the last line of each one's span,
 /// where GitHub will show it.
 pub fn draft_rows(lines: &[DiffLine], drafts: &[DraftComment], path: &str) -> HashSet<usize> {
-    drafts
-        .iter()
-        .filter(|d| d.path == path)
-        .filter_map(|d| row_of(lines, d.side, d.span.end()))
-        .collect()
+    drafts.iter().filter(|d| d.path == path).filter_map(|d| row_of(lines, d.side, d.span.end())).collect()
 }
 
 /// An open diff.
@@ -208,9 +213,8 @@ impl DiffView {
             return;
         }
         let q = q.to_lowercase();
-        self.matches = (0..self.lines.len())
-            .filter(|&i| self.lines[i].text().to_lowercase().contains(&q))
-            .collect();
+        self.matches =
+            (0..self.lines.len()).filter(|&i| self.lines[i].text().to_lowercase().contains(&q)).collect();
         if let Some(&first) = self.matches.iter().find(|&&i| i >= self.cursor).or(self.matches.first()) {
             self.cursor = first;
         }
@@ -313,10 +317,13 @@ impl FilesState {
         let path_at = |at: usize| old.get(at).map(|f| f.path.clone());
         let sel_path = self.sel.selected().and_then(path_at);
         let sel_index = self.sel.selected().unwrap_or(0);
-        let open = self.diff.take().map(|d| (path_at(d.file), old.get(d.file).and_then(|f| f.patch.clone()), d));
+        let open =
+            self.diff.take().map(|d| (path_at(d.file), old.get(d.file).and_then(|f| f.patch.clone()), d));
 
-        let find = |path: &Option<String>| path.as_ref().and_then(|p| files.iter().position(|f| &f.path == p));
-        let sel = find(&sel_path).or(if files.is_empty() { None } else { Some(sel_index.min(files.len() - 1)) });
+        let find =
+            |path: &Option<String>| path.as_ref().and_then(|p| files.iter().position(|f| &f.path == p));
+        let sel =
+            find(&sel_path).or(if files.is_empty() { None } else { Some(sel_index.min(files.len() - 1)) });
         self.diff = open.and_then(|(path, old_patch, mut diff)| {
             let at = find(&path)?;
             let patch = files[at].patch.as_deref()?;
@@ -420,7 +427,11 @@ mod tests {
         // 0 hunk, 1 added 1, 2 context 1/2, 3 added 3.
         let lines = parse_patch("@@ -1,1 +1,3 @@\n+a\n b\n+c");
         assert_eq!(range_span(&lines, 3, 1), Ok((Side::Right, LineSpan::new(1, 3))));
-        assert_eq!(range_span(&lines, 2, 2), Ok((Side::Right, LineSpan::One(2))), "context alone is the new side");
+        assert_eq!(
+            range_span(&lines, 2, 2),
+            Ok((Side::Right, LineSpan::One(2))),
+            "context alone is the new side"
+        );
     }
 
     #[test]

@@ -151,10 +151,7 @@ impl ReposPane {
 
     /// The repo the runs list is limited to, if any.
     pub fn scope(&self) -> Option<&str> {
-        self.placement
-            .on_screen()
-            .then(|| self.selected_repo())
-            .flatten()
+        self.placement.on_screen().then(|| self.selected_repo()).flatten()
     }
 
     pub fn in_scope(&self, repo: &str) -> bool {
@@ -214,12 +211,8 @@ impl ReposPane {
 
         let mut seen: HashSet<&str> = HashSet::new();
         let mut names: Vec<&str> = Vec::new();
-        let sources = self
-            .pinned
-            .iter()
-            .chain(self.known.iter())
-            .map(String::as_str)
-            .chain(rollup.keys().copied());
+        let sources =
+            self.pinned.iter().chain(self.known.iter()).map(String::as_str).chain(rollup.keys().copied());
         for name in sources {
             if seen.insert(name) {
                 names.push(name);
@@ -257,12 +250,8 @@ impl ReposPane {
             });
         } else {
             // Hold the order you're looking at; repos we haven't shown yet go last.
-            let at: HashMap<String, usize> = self
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (r.name.clone(), i))
-                .collect();
+            let at: HashMap<String, usize> =
+                self.rows.iter().enumerate().map(|(i, r)| (r.name.clone(), i)).collect();
             rows.sort_by_key(|r| at.get(&r.name).copied().unwrap_or(usize::MAX));
         }
 

@@ -18,10 +18,7 @@ pub(super) fn draw_artifacts(f: &mut Frame, app: &App) {
     let inner = popup(f, area, &format!("Artifacts · {}", av.repo), accent());
 
     if !av.loaded {
-        f.render_widget(
-            Paragraph::new("Loading artifacts…").style(Style::default().fg(dim())),
-            inner,
-        );
+        f.render_widget(Paragraph::new("Loading artifacts…").style(Style::default().fg(dim())), inner);
         return;
     }
     if av.items.is_empty() {
@@ -47,13 +44,10 @@ pub(super) fn draw_artifacts(f: &mut Frame, app: &App) {
             ]))
         })
         .collect();
-    let list = List::new(items)
-        .highlight_style(select_style(true))
-        .highlight_symbol("▌")
-        .block(Block::default().title(Span::styled(
-            " ⏎ download (.zip) · j/k move · Esc close ",
-            Style::default().fg(dim()),
-        )));
+    let list = List::new(items).highlight_style(select_style(true)).highlight_symbol("▌").block(
+        Block::default()
+            .title(Span::styled(" ⏎ download (.zip) · j/k move · Esc close ", Style::default().fg(dim()))),
+    );
     let mut state = av.state.clone();
     f.render_stateful_widget(list, inner, &mut state);
 }
@@ -100,9 +94,7 @@ pub(super) fn draw_approval(f: &mut Frame, app: &App) {
             ListItem::new(Line::from(spans))
         })
         .collect();
-    let list = List::new(items)
-        .highlight_style(select_style(true))
-        .highlight_symbol("▌");
+    let list = List::new(items).highlight_style(select_style(true)).highlight_symbol("▌");
     let mut state = av.state.clone();
     f.render_stateful_widget(list, rows[0], &mut state);
 
@@ -110,10 +102,8 @@ pub(super) fn draw_approval(f: &mut Frame, app: &App) {
     let comment = if av.comment.is_empty() && !av.editing_comment {
         Line::from(Span::styled(" comment: (press c to add)", Style::default().fg(dim())))
     } else {
-        let mut s = vec![
-            Span::styled(" comment: ", Style::default().fg(dim())),
-            Span::raw(av.comment.clone()),
-        ];
+        let mut s =
+            vec![Span::styled(" comment: ", Style::default().fg(dim())), Span::raw(av.comment.clone())];
         if av.editing_comment {
             s.push(Span::styled("▏", Style::default().fg(Color::Yellow)));
         }
@@ -198,9 +188,7 @@ pub(super) fn draw_annotations(f: &mut Frame, app: &App) {
         })
         .collect();
 
-    let list = List::new(items)
-        .highlight_style(select_style(true))
-        .highlight_symbol("▌");
+    let list = List::new(items).highlight_style(select_style(true)).highlight_symbol("▌");
     let mut state = av.state.clone();
     f.render_stateful_widget(list, rows[0], &mut state);
 
@@ -215,10 +203,7 @@ pub(super) fn draw_annotations(f: &mut Frame, app: &App) {
     if notes > 0 {
         tally.push(Span::styled(format!("{notes} notices  "), Style::default().fg(Color::Cyan)));
     }
-    tally.push(Span::styled(
-        "· ⏎ jump to log · o open · j/k · Esc close ",
-        Style::default().fg(dim()),
-    ));
+    tally.push(Span::styled("· ⏎ jump to log · o open · j/k · Esc close ", Style::default().fg(dim())));
     f.render_widget(Paragraph::new(Line::from(tally)).alignment(Alignment::Right), rows[1]);
 }
 
@@ -236,10 +221,7 @@ pub(super) fn draw_ref_picker(f: &mut Frame, app: &App) {
     let inner = popup(f, area, &format!("Pick ref · {}", rp.repo), accent());
 
     if !rp.loaded {
-        f.render_widget(
-            Paragraph::new("Loading branches & tags…").style(Style::default().fg(dim())),
-            inner,
-        );
+        f.render_widget(Paragraph::new("Loading branches & tags…").style(Style::default().fg(dim())), inner);
         return;
     }
 
@@ -275,9 +257,7 @@ pub(super) fn draw_ref_picker(f: &mut Frame, app: &App) {
             ]))
         })
         .collect();
-    let list = List::new(items)
-        .highlight_style(select_style(true))
-        .highlight_symbol("▌");
+    let list = List::new(items).highlight_style(select_style(true)).highlight_symbol("▌");
     let mut state = rp.state.clone();
     f.render_stateful_widget(list, rows[1], &mut state);
 
@@ -294,11 +274,7 @@ pub(super) fn draw_ref_picker(f: &mut Frame, app: &App) {
 pub(super) fn draw_errors(f: &mut Frame, app: &App) {
     let area = overlay_area(f, app.compact, 70, 60);
     let inner = popup(f, area, &format!("Load errors ({})", app.errors.len()), red());
-    let lines: Vec<Line> = app
-        .errors
-        .iter()
-        .map(|e| Line::from(Span::raw(format!(" • {e}"))))
-        .collect();
+    let lines: Vec<Line> = app.errors.iter().map(|e| Line::from(Span::raw(format!(" • {e}")))).collect();
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
 }
 
@@ -430,14 +406,8 @@ fn help_stack(sections: &[Section]) -> Vec<Line<'static>> {
         }
         out.push(hl(title));
         for (keys, desc) in rows {
-            out.push(Line::from(Span::styled(
-                format!("  {keys}"),
-                Style::default().fg(Color::Yellow),
-            )));
-            out.push(Line::from(Span::styled(
-                format!("    {desc}"),
-                Style::default().fg(text()),
-            )));
+            out.push(Line::from(Span::styled(format!("  {keys}"), Style::default().fg(Color::Yellow))));
+            out.push(Line::from(Span::styled(format!("    {desc}"), Style::default().fg(text()))));
         }
     }
     out
@@ -485,16 +455,11 @@ pub(super) fn draw_help(f: &mut Frame, app: &mut App) {
     let to = (from + per).min(rows.len());
     // The title has to say where you are and what moves you, in a phone's width.
     let tail = if page == HelpPage::Keys { "Tab: PR keys" } else { "Tab: keys" };
-    let inner = popup(
-        f,
-        f.area(),
-        &format!("Help {}-{}/{} · ⏎ more · {tail}", from + 1, to, rows.len()),
-        accent(),
-    );
+    let inner =
+        popup(f, f.area(), &format!("Help {}-{}/{} · ⏎ more · {tail}", from + 1, to, rows.len()), accent());
     let window = Paragraph::new(rows[from..to].to_vec()).wrap(Wrap { trim: true });
     f.render_widget(window, inner);
 }
-
 
 pub(super) fn draw_dispatch(f: &mut Frame, app: &App) {
     let Some(d) = &app.dispatch else { return };
@@ -524,13 +489,12 @@ pub(super) fn draw_dispatch(f: &mut Frame, app: &App) {
                     ]))
                 })
                 .collect();
-            let list = List::new(items)
-                .highlight_style(select_style(true))
-                .highlight_symbol("▌")
-                .block(Block::default().title(Span::styled(
+            let list = List::new(items).highlight_style(select_style(true)).highlight_symbol("▌").block(
+                Block::default().title(Span::styled(
                     " Pick a workflow · ⏎ next · Esc cancel ",
                     Style::default().fg(dim()),
-                )));
+                )),
+            );
             let mut state = d.wf_state.clone();
             f.render_stateful_widget(list, inner, &mut state);
         }
@@ -544,10 +508,7 @@ fn draw_dispatch_form(f: &mut Frame, d: &crate::app::DispatchState, area: Rect) 
     let name = wf.map(|w| w.name.as_str()).unwrap_or("?");
 
     if !d.loaded {
-        f.render_widget(
-            Paragraph::new("Loading inputs…").style(Style::default().fg(dim())),
-            area,
-        );
+        f.render_widget(Paragraph::new("Loading inputs…").style(Style::default().fg(dim())), area);
         return;
     }
 
@@ -596,10 +557,7 @@ fn draw_dispatch_form(f: &mut Frame, d: &crate::app::DispatchState, area: Rect) 
                 label.push(Span::styled(" *", Style::default().fg(red())));
             }
             if !field.description.is_empty() {
-                label.push(Span::styled(
-                    format!("  — {}", field.description),
-                    Style::default().fg(dim()),
-                ));
+                label.push(Span::styled(format!("  — {}", field.description), Style::default().fg(dim())));
             }
             lines.push(Line::from(label));
             let value_line = match &field.kind {
@@ -654,10 +612,7 @@ pub(super) fn draw_confirm(f: &mut Frame, app: &App) {
 }
 
 pub(super) fn hl(s: &str) -> Line<'static> {
-    Line::from(Span::styled(
-        s.to_string(),
-        Style::default().fg(accent()).add_modifier(Modifier::BOLD),
-    ))
+    Line::from(Span::styled(s.to_string(), Style::default().fg(accent()).add_modifier(Modifier::BOLD)))
 }
 
 pub(super) fn help_row(keys: &str, desc: &str) -> Line<'static> {

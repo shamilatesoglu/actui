@@ -75,7 +75,8 @@ pub(super) fn draw_open_pr(f: &mut Frame, app: &mut App, area: Rect) {
     // The overview draws from the detail and moves its own scroll state, so
     // the detail is held apart from the view for the frame.
     let detail = std::mem::take(&mut view.detail);
-    let mut title = vec![Span::styled(view.pr.label(), Style::default().fg(accent()).add_modifier(Modifier::BOLD))];
+    let mut title =
+        vec![Span::styled(view.pr.label(), Style::default().fg(accent()).add_modifier(Modifier::BOLD))];
     if let Loadable::Ready(d) = &detail {
         title.push(Span::raw("  "));
         if d.draft {
@@ -257,7 +258,10 @@ fn pr_line(pr: &PrSummary, width: usize, spin: &'static str, has_draft: bool) ->
     let review = review_text(pr.review);
     let draft = if pr.draft { "draft " } else { "" };
 
-    let after = 2 + pr.author.chars().count() + 2 + age.chars().count()
+    let after = 2
+        + pr.author.chars().count()
+        + 2
+        + age.chars().count()
         + review.map_or(0, |(text, _)| 2 + text.chars().count());
     let before = 2 + id.chars().count() + 2 + draft.chars().count();
     let title_width = width.saturating_sub(before + after).max(MIN_TITLE);
@@ -294,20 +298,42 @@ pub(super) fn open_pr_hints(view: &PrView, review: Option<&PendingReview>) -> Ve
         return review_popup_hints(view, popup);
     }
     let mut hints = match (view.tab, &view.files.diff) {
-        (PrTab::Files, Some(diff)) if diff.searching => return owned(&["type to search", "⏎ keep", "Esc drop"]),
+        (PrTab::Files, Some(diff)) if diff.searching => {
+            return owned(&["type to search", "⏎ keep", "Esc drop"])
+        }
         (PrTab::Files, Some(diff)) => {
-            let mut hints = owned(&["j/k move", if diff.mark.is_some() { "v clear mark" } else { "v mark" }, "c comment"]);
+            let mut hints = owned(&[
+                "j/k move",
+                if diff.mark.is_some() { "v clear mark" } else { "v mark" },
+                "c comment",
+            ]);
             if diff.thread_rows.contains_key(&diff.cursor) {
                 hints.push("⏎ thread".to_string());
             }
             hints.extend(owned(&["/ search", "n/N next match", "g/G ends", "h back to files"]));
             hints
         }
-        (PrTab::Files, None) => owned(&["Tab next tab", "j/k move", "⏎ open diff", "o open on GitHub", "r refresh"]),
-        (PrTab::Conversation, _) => {
-            owned(&["Tab next tab", "j/k scroll", "c comment", "PgUp/PgDn page", "g/G ends", "o open on GitHub", "r refresh"])
+        (PrTab::Files, None) => {
+            owned(&["Tab next tab", "j/k move", "⏎ open diff", "o open on GitHub", "r refresh"])
         }
-        _ => owned(&["Tab next tab", "j/k scroll", "J/K checks", "c comment", "D draft", "o open on GitHub", "r refresh"]),
+        (PrTab::Conversation, _) => owned(&[
+            "Tab next tab",
+            "j/k scroll",
+            "c comment",
+            "PgUp/PgDn page",
+            "g/G ends",
+            "o open on GitHub",
+            "r refresh",
+        ]),
+        _ => owned(&[
+            "Tab next tab",
+            "j/k scroll",
+            "J/K checks",
+            "c comment",
+            "D draft",
+            "o open on GitHub",
+            "r refresh",
+        ]),
     };
     // Keys that only apply some of the time are listed when they do.
     if let (Loadable::Ready(detail), true) = (&view.detail, view.tab != PrTab::Files) {
@@ -326,7 +352,8 @@ pub(super) fn open_pr_hints(view: &PrView, review: Option<&PendingReview>) -> Ve
         if detail.merge_status == MergeStatus::Behind {
             hints.insert(at, "u update branch".to_string());
         }
-        let failed = |c: &&Check| c.state == CheckState::Failed && matches!(c.target, CheckTarget::ActionsRun { .. });
+        let failed =
+            |c: &&Check| c.state == CheckState::Failed && matches!(c.target, CheckTarget::ActionsRun { .. });
         if detail.checks.iter().any(|c| failed(&c)) {
             hints.insert(at, "x re-run failed".to_string());
         }
@@ -349,10 +376,16 @@ fn review_popup_hints(view: &PrView, popup: &ReviewPopup) -> Vec<String> {
                 hints.push("n/N thread".to_string());
             }
             let resolved = match &view.detail {
-                Loadable::Ready(d) => d.threads.iter().any(|t| Some(&t.id) == thread.thread_ids.get(thread.sel) && t.resolved),
+                Loadable::Ready(d) => {
+                    d.threads.iter().any(|t| Some(&t.id) == thread.thread_ids.get(thread.sel) && t.resolved)
+                }
                 _ => false,
             };
-            hints.extend(owned(&["r reply", if resolved { "x unresolve" } else { "x resolve" }, "Esc close"]));
+            hints.extend(owned(&[
+                "r reply",
+                if resolved { "x unresolve" } else { "x resolve" },
+                "Esc close",
+            ]));
             hints
         }
         ReviewPopup::Pending { .. } => owned(&["j/k move", "e edit", "d drop", "R submit", "Esc close"]),

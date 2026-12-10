@@ -2,9 +2,7 @@
 
 use super::*;
 use crate::app::PrView;
-use crate::pulls::model::{
-    blocked_reason, Check, CheckState, PrDetail, PrRef, QueueState, Verdict,
-};
+use crate::pulls::model::{blocked_reason, Check, CheckState, PrDetail, PrRef, QueueState, Verdict};
 use ratatui::widgets::ListState;
 
 /// Draws the overview in `area`: the text scrolls above, the checks list sits
@@ -243,7 +241,8 @@ mod tests {
     fn markdown_hides_template_comments_and_carriage_returns() {
         let text = "## Summary\r\n<!-- describe\r\nthe change -->\r\nFixes [#3](https://x/3)\r\n```\r\nlet a = 1;\r\n```";
         let lines = markdown_lines(text);
-        let texts: Vec<String> = lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
+        let texts: Vec<String> =
+            lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
         assert_eq!(texts, ["Summary", "Fixes #3 (https://x/3)", "let a = 1;"]);
         assert!(lines.iter().flat_map(|l| &l.spans).all(|s| !s.content.contains('\r')));
         assert!(lines[0].style.add_modifier.contains(Modifier::BOLD));
@@ -276,8 +275,10 @@ mod tests {
 
     #[test]
     fn bullets_and_inline_comments() {
-        let lines = markdown_lines("- one <!-- hidden --> two\n  * nested\n![logo](https://x/l.png)\nplain [ok");
-        let texts: Vec<String> = lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
+        let lines =
+            markdown_lines("- one <!-- hidden --> two\n  * nested\n![logo](https://x/l.png)\nplain [ok");
+        let texts: Vec<String> =
+            lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect();
         assert_eq!(texts, ["• one  two", "  • nested", "logo (https://x/l.png)", "plain [ok"]);
     }
 }

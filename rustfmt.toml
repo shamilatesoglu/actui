@@ -1,0 +1,5 @@
+edition = "2021"
+max_width = 110
+reorder_imports = false
+use_small_heuristics = "Max"
+newline_style = "Unix"
